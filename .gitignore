@@ -1,0 +1,9 @@
+node_modules/
+client/dist/
+server/data/
+server/uploads/
+.env
+.env.local
+*.log
+.firebase/
+firebase-debug*.log

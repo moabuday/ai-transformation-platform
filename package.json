@@ -1,0 +1,20 @@
+{
+  "name": "ai-transformation-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI Transformation, Adoption & Change Management Platform (MVP) - Power Automate ready",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
+    "build": "npm run build -w client",
+    "start": "npm run start -w server",
+    "seed": "npm run seed -w server",
+    "docs:schema": "npm run docs:schema -w server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}

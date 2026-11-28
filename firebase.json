@@ -1,0 +1,17 @@
+{
+  "functions": [
+    {
+      "source": "server",
+      "codebase": "default",
+      "runtime": "nodejs22",
+      "ignore": ["node_modules", "data", "uploads", ".env", ".env.local", "*.log", ".git"]
+    }
+  ],
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  }
+}
