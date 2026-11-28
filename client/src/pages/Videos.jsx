@@ -3,12 +3,14 @@ import { Upload, Film, ExternalLink, Play, Info, Lightbulb, Bot } from 'lucide-r
 import { ref, uploadBytesResumable } from 'firebase/storage';
 import { api, fmt, fileUrl } from '../api.js';
 import { storage } from '../firebase.js';
+
+const LINK_MODE = import.meta.env.VITE_VIDEO_MODE === 'link';
 import { useApp, useApi } from '../context/AppContext.jsx';
 import { Card, Button, Modal, Field, Input, Select, Textarea, Badge, StatusBadge, Loading, ErrorBox, PageHeader, Empty } from '../components/ui.jsx';
 
 function UploadForm({ onDone }) {
   const { projectId, project, lookups, notify } = useApp();
-  const [f, setF] = useState({ title: '', buId: '', process: '', frequency: 'Daily', baselineMinutes: '', occurrencesPerMonth: '', toolsUsed: '', painPoints: '', analysisLink: '', analysisNotes: '' });
+  const [f, setF] = useState({ title: '', buId: '', process: '', frequency: 'Daily', baselineMinutes: '', occurrencesPerMonth: '', toolsUsed: '', painPoints: '', videoUrl: '', analysisLink: '', analysisNotes: '' });
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -17,7 +19,9 @@ function UploadForm({ onDone }) {
     e.preventDefault();
     setBusy(true); setErr(null);
     try {
-      if (storage) {
+      if (LINK_MODE) {
+        await api(`/projects/${projectId}/videos`, { method: 'POST', body: f });
+      } else if (storage) {
         // Upload straight to Firebase Storage, then register metadata with the API
         let storagePath = null;
         if (file) {
@@ -41,12 +45,16 @@ function UploadForm({ onDone }) {
   const s = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
   return (
     <form onSubmit={submit} className="space-y-3">
-      <label className="flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 py-6 cursor-pointer hover:border-indigo-400 hover:bg-indigo-50/30">
+      {LINK_MODE ? (
+        <Field label="Video link *" hint="Link to the screen recording where it is stored (SharePoint, OneDrive, Stream, Google Drive, etc.)">
+          <Input type="url" required placeholder="https://" {...s('videoUrl')} />
+        </Field>
+      ) : <label className="flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 py-6 cursor-pointer hover:border-indigo-400 hover:bg-indigo-50/30">
         <Upload size={22} className="text-slate-400" />
         <span className="text-sm font-medium text-slate-700">{file ? file.name : 'Choose a screen recording (MP4, MOV, WEBM)'}</span>
         <span className="text-xs text-slate-400">{file ? `${(file.size / 1048576).toFixed(1)} MB` : 'Recorded outside the platform · upload only'}</span>
         <input type="file" accept="video/*" className="hidden" onChange={(e) => setFile(e.target.files[0] || null)} />
-      </label>
+      </label>}
       <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Title *" className="sm:col-span-2"><Input required {...s('title')} /></Field>
         <Field label="Business unit *"><Select required placeholder="—" options={lookups.businessUnit.map((b) => ({ value: b.id, label: b.name }))} {...s('buId')} /></Field>
@@ -74,10 +82,12 @@ function VideoCard({ v, statuses, canEdit, onSaved }) {
     <Card>
       <div className="flex gap-3">
         <div className="w-24 h-16 shrink-0 rounded-lg bg-slate-800 grid place-items-center text-white relative">
-          {v.file?.storedName || v.file?.storagePath ? (
+          {v.videoUrl ? (
+            <a href={v.videoUrl} target="_blank" rel="noreferrer" aria-label="Open video"><Play size={20} /></a>
+          ) : v.file?.storedName || v.file?.storagePath ? (
             <button aria-label="Play" onClick={async () => { const w = window.open('', '_blank'); w.location = await fileUrl(`/projects/${projectId}/videos/${v.id}/file`); }}><Play size={20} /></button>
           ) : <Film size={20} className="opacity-60" />}
-          <span className="absolute bottom-1 right-1 text-[9px] bg-black/50 px-1 rounded">{v.file ? `${Math.round(v.file.size / 1048576)}MB` : 'no file'}</span>
+          <span className="absolute bottom-1 right-1 text-[9px] bg-black/50 px-1 rounded">{v.videoUrl ? 'link' : v.file ? `${Math.round(v.file.size / 1048576)}MB` : 'no file'}</span>
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">

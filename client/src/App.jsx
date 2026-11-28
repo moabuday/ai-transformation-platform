@@ -37,7 +37,17 @@ function Guard({ moduleKey }) {
 }
 
 export default function App() {
-  const { meta, me, meError, authUser, project, projectId } = useApp();
+  const { meta, me, meError, authUser, project, projectId, waking } = useApp();
+  if (waking && !meta && !meError) {
+    return (
+      <div className="min-h-screen grid place-items-center bg-[#f6f7f9] px-4 text-center">
+        <div>
+          <Loading />
+          <p className="text-sm text-slate-600 -mt-6">Waking up the server - this can take up to a minute on the free hosting tier…</p>
+        </div>
+      </div>
+    );
+  }
   if (authUser === undefined) return <Loading />;
   if (!authUser) return auth ? <Login /> : <Empty title="Firebase is not configured for this build" />;
   if (auth && !authUser.emailVerified) return <VerifyEmail />;

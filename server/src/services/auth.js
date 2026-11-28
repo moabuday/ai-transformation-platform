@@ -6,10 +6,9 @@ import { db, uid } from '../db/store.js';
 let authClient = null;
 async function getAuthClient() {
   if (!authClient) {
-    const { getApps, initializeApp } = await import('firebase-admin/app');
     const { getAuth } = await import('firebase-admin/auth');
-    if (!getApps().length) initializeApp(process.env.FIREBASE_PROJECT_ID ? { projectId: process.env.FIREBASE_PROJECT_ID } : undefined);
-    authClient = getAuth();
+    const { adminApp } = await import('./firebaseAdmin.js');
+    authClient = getAuth(await adminApp());
   }
   return authClient;
 }

@@ -1,0 +1,15 @@
+# Pings the free-tier API so it rarely sleeps (Render free services idle after 15 minutes).
+name: Keep API awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -fsS --max-time 90 https://aitp-api-moabuday.onrender.com/api/health || true

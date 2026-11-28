@@ -1,0 +1,22 @@
+# Render Blueprint - API on the free plan (single instance; data lives in Firestore).
+services:
+  - type: web
+    name: aitp-api-moabuday
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm ci --workspace=server --include-workspace-root=false
+    startCommand: node server/src/index.js
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: USE_FIRESTORE
+        value: "1"
+      - key: CORS_ORIGINS
+        value: https://moabuday.github.io
+      - key: FIREBASE_PROJECT_ID
+        value: aitransformation-9701d
+      - key: FIREBASE_SERVICE_ACCOUNT_B64
+        sync: false # secret - paste the base64 service-account value when creating the Blueprint

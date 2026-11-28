@@ -1,10 +1,10 @@
 // Document store with a tenant/project-scoped repository.
 //
 // Two backends, same synchronous API:
-//  - Firestore (production / Cloud Functions): all collections are loaded into an in-memory cache on cold start;
-//    every write updates the cache and is queued as a Firestore write. `flushPending()` is awaited before each
-//    HTTP response so nothing is lost when the instance idles. The function runs with maxInstances: 1, so the
-//    cache is the single source of truth while warm.
+//  - Firestore (production, single long-running instance e.g. Render): all collections are loaded into an
+//    in-memory cache on start; every write updates the cache and is queued as a Firestore write.
+//    `flushPending()` is awaited before each HTTP response so nothing is lost if the instance sleeps. Run exactly
+//    ONE instance so the cache stays the single source of truth.
 //  - JSON file (local development): server/data/db.json.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,9 +43,8 @@ export function nowIso() {
 export async function initDb() {
   if (USE_FIRESTORE) {
     const { getFirestore } = await import('firebase-admin/firestore');
-    const { getApps, initializeApp } = await import('firebase-admin/app');
-    if (!getApps().length) initializeApp();
-    firestore = getFirestore();
+    const { adminApp } = await import('../services/firebaseAdmin.js');
+    firestore = getFirestore(await adminApp());
     firestore.settings({ ignoreUndefinedProperties: true });
     const snaps = await Promise.all(COLLECTIONS.map((c) => firestore.collection(FS_PREFIX + c).get()));
     data = {};

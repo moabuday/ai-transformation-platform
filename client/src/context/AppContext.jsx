@@ -31,7 +31,20 @@ export function AppProvider({ children }) {
     setTimeout(() => setToast((t) => (t && Date.now() - t.id >= 3500 ? null : t)), 3600);
   }, []);
 
-  useEffect(() => { api('/meta').then(setMeta).catch(() => setMeError({ message: 'Cannot reach the API. Please try again shortly.' })); }, []);
+  // The free-tier API may be asleep: keep retrying for ~2 minutes while it wakes up.
+  const [waking, setWaking] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const started = Date.now();
+    const slow = setTimeout(() => alive && setWaking(true), 2500);
+    const attempt = () => api('/meta').then((m) => { if (alive) { setMeta(m); setWaking(false); } }).catch(() => {
+      if (!alive) return;
+      if (Date.now() - started < 120000) setTimeout(attempt, 4000);
+      else setMeError({ message: 'Cannot reach the API right now. Please refresh in a minute.' });
+    });
+    attempt();
+    return () => { alive = false; clearTimeout(slow); };
+  }, []);
 
   // Firebase auth state
   useEffect(() => {
@@ -106,7 +119,7 @@ export function AppProvider({ children }) {
   }, [me, loadBundle]);
 
   const value = {
-    meta, me, meError, authUser, live, tick, toast, notify, lookups,
+    meta, me, meError, authUser, live, waking, tick, toast, notify, lookups,
     project: bundle?.project, tenant: bundle?.tenant, phases: bundle?.phases || [],
     visibleModules: bundle?.visibleModules || [], permissions: bundle?.permissions || {},
     user: me?.user, role: me?.user?.role, userId: me?.user?.id,

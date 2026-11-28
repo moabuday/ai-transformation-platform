@@ -7,13 +7,16 @@ with role- and phase-filtered views, live KPI / ROI / token tracking, and Power 
 
 ## Hosting architecture
 
+All free tiers, no credit card:
+
 | Part | Where |
 |---|---|
 | Web app (React + Vite) | GitHub Pages - built & deployed by `.github/workflows/pages.yml` on every push to `main` |
-| API (Express) | Firebase Cloud Functions 2nd gen - function `aitp` (`server/src/function.js`), us-central1 |
-| Database | Cloud Firestore (collections prefixed `aitp_`), server-only access (`firestore.rules`) |
+| API (Express) | Render free web service (`render.yaml`), single instance - https://aitp-api-moabuday.onrender.com |
+| Database | Cloud Firestore on the Firebase Spark plan (collections prefixed `aitp_`), server-only access (`firestore.rules`) |
 | Sign-in | Firebase Authentication (email/password with verification, Google) |
-| Workflow videos | Firebase Storage (`storage.rules`: browsers may only create under `uploads/<tenant>/<project>/`) |
+| Workflow videos | Registered as links (SharePoint / OneDrive / Stream / Drive) with metadata |
+| Keep-alive | `.github/workflows/keepalive.yml` pings the API every 10 min so the free instance rarely sleeps |
 
 ## Getting started (first use)
 
@@ -28,11 +31,11 @@ stakeholder assessment templates are installed automatically.
 ## Deploying changes
 
 ```bash
-npm install
-firebase deploy --only functions,firestore:rules,storage   # API + security rules
-git push                                                   # web app (GitHub Actions → Pages)
+git push                                   # web app (GitHub Actions → Pages) + API (Render auto-deploy)
+firebase deploy --only firestore:rules     # only when firestore.rules changes
 ```
-Config: `client/.env.production` (public Firebase web config + API URL) and `server/.env.<projectId>` (`CORS_ORIGINS`).
+Config: `client/.env.production` (public Firebase web config + API URL). API env vars are set on Render
+(`USE_FIRESTORE=1`, `CORS_ORIGINS`, `FIREBASE_PROJECT_ID`, secret `FIREBASE_SERVICE_ACCOUNT_B64`).
 
 ## Local development
 
@@ -58,6 +61,7 @@ docs/          API.md · POWER_AUTOMATE.md · SCHEMA.md
 
 ### Notes
 - **Isolation:** every record carries `tenantId` + `projectId`; all access goes through `scoped()`. Inbound API keys only reach their own tenant.
-- **Scale:** the function runs with `maxInstances: 1` and an in-memory cache loaded from Firestore on cold start. This is ideal for MVP-scale
-  data volumes. For large telemetry volumes, move `usageRecord` aggregation to Firestore queries or BigQuery.
+- **Scale:** the API runs as one instance with an in-memory cache loaded from Firestore on start (write-through on every change).
+  This suits demo/MVP volumes and stays within Firestore's free quotas. For large telemetry volumes, move `usageRecord`
+  aggregation to Firestore queries or BigQuery.
 - **Live updates:** clients poll `/api/pulse` every 15 s and refresh when data changes.

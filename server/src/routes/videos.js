@@ -30,7 +30,8 @@ const upload = multer({
   fileFilter: (_req, file, cb) => (file.mimetype.startsWith('video/') ? cb(null, true) : cb(new HttpError(415, 'Only video files are accepted'))),
 });
 
-const FIELDS = ['title', 'buId', 'process', 'frequency', 'baselineMinutes', 'occurrencesPerMonth', 'toolsUsed', 'painPoints', 'analysisLink', 'analysisNotes', 'status'];
+// videoUrl = link to the recording where it is stored (SharePoint / OneDrive / Stream / Drive) - free-tier friendly.
+const FIELDS = ['title', 'buId', 'process', 'frequency', 'baselineMinutes', 'occurrencesPerMonth', 'toolsUsed', 'painPoints', 'videoUrl', 'analysisLink', 'analysisNotes', 'status'];
 const STATUSES = ['Uploaded', 'Analysis Requested', 'Analyzed', 'Recommendations Logged', 'Archived'];
 
 function guard(req, write = false) {
@@ -42,6 +43,7 @@ function pick(body) {
   const out = {};
   for (const k of FIELDS) if (body[k] !== undefined) out[k] = ['baselineMinutes', 'occurrencesPerMonth'].includes(k) ? Number(body[k]) || 0 : k === 'toolsUsed' && typeof body[k] === 'string' ? body[k].split(',').map((s) => s.trim()).filter(Boolean) : body[k];
   if (out.status && !STATUSES.includes(out.status)) delete out.status;
+  for (const k of ['videoUrl', 'analysisLink']) if (out[k] && !/^https?:\/\//i.test(out[k])) throw new HttpError(400, `${k} must be an http(s) link`);
   return out;
 }
 
@@ -97,7 +99,8 @@ videos.post('/projects/:projectId/videos', (req, res, next) => {
   upload.single('file')(req, res, (err) => {
     if (err) return next(err.status ? err : new HttpError(400, err.message));
     if (!req.body.title) return next(new HttpError(400, 'title is required'));
-    const meta = pick(req.body);
+    let meta;
+    try { meta = pick(req.body); } catch (e) { return next(e); }
     const rec = req.ctx.repo.insert('workflowVideo', {
       id: uid('wfv'), ...meta, status: 'Uploaded',
       file: req.file ? { storedName: req.file.filename, originalName: req.file.originalname, size: req.file.size, mimeType: req.file.mimetype } : null,
