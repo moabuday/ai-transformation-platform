@@ -3,6 +3,7 @@
 
 export const ROLES = {
   platform_admin: { label: 'Platform Admin', fullVisibility: true, crossTenant: true },
+  enterprise_admin: { label: 'Enterprise Admin', fullVisibility: true, tenantAdmin: true },
   steering: { label: 'Steering Committee', fullVisibility: true },
   transformation_lead: { label: 'AI Transformation Lead', fullVisibility: true },
   change_manager: { label: 'Change Manager', fullVisibility: true },
@@ -14,8 +15,16 @@ export const ROLES = {
 export const ROLE_KEYS = Object.keys(ROLES);
 export const FULL_VIS = ROLE_KEYS.filter((r) => ROLES[r].fullVisibility);
 const ALL = ROLE_KEYS;
-const ADMIN_LEAD = ['platform_admin', 'transformation_lead'];
-const ADMIN_LEAD_CM = ['platform_admin', 'transformation_lead', 'change_manager'];
+const ADMIN_LEAD = ['platform_admin', 'enterprise_admin', 'transformation_lead'];
+const ADMIN_LEAD_CM = ['platform_admin', 'enterprise_admin', 'transformation_lead', 'change_manager'];
+/** Roles that administer an enterprise (users incl. admins, SSO). */
+export const TENANT_ADMIN_ROLES = ['platform_admin', 'enterprise_admin'];
+/** Roles that can run Enterprise Setup (BUs, tech stack, users, projects). */
+export const SETUP_ROLES = ['platform_admin', 'enterprise_admin', 'transformation_lead'];
+/** Platform Admin rights inside a tenant are mirrored to Enterprise Admins (scoped to their own enterprise). */
+export function withEnterpriseAdmin(roles) {
+  return roles.includes('platform_admin') && !roles.includes('enterprise_admin') ? [...roles, 'enterprise_admin'] : roles;
+}
 
 export const PHASES = [
   {
@@ -66,7 +75,7 @@ export const MODULES = {
   usage: { label: 'AI Utilization & Tokens', path: '/usage', icon: 'Cpu', phases: [3, 4, 5], view: [...FULL_VIS, 'architect'] },
   adoption: { label: 'Pilot & Adoption', path: '/adoption', icon: 'Users', phases: [4, 5], view: [...FULL_VIS, 'champion', 'architect', 'end_user'] },
   sustain: { label: 'Optimize & Sustain', path: '/sustain', icon: 'RefreshCw', phases: [5], view: [...FULL_VIS, 'architect', 'champion'] },
-  integrations: { label: 'Power Automate & API', path: '/integrations', icon: 'Webhook', phases: [1, 2, 3, 4, 5], alwaysOn: true, view: ['platform_admin', 'transformation_lead'] },
+  integrations: { label: 'Power Automate & API', path: '/integrations', icon: 'Webhook', phases: [1, 2, 3, 4, 5], alwaysOn: true, view: ['platform_admin', 'enterprise_admin', 'transformation_lead'] },
 };
 
 export function isFullVisibility(role) {

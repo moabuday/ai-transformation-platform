@@ -6,6 +6,7 @@ import { fmt } from '../api.js';
 import { Card, Select, Loading, ErrorBox, PageHeader, Stat, Table, Progress, Tabs, Empty } from '../components/ui.jsx';
 import { ChartBox, SERIES, colorFor, tooltip, legend, axisProps } from '../components/charts.jsx';
 import { EntitySection } from '../components/EntitySection.jsx';
+import { AiConnectorsPanel } from '../components/AiConnectors.jsx';
 
 const RANGES = [{ value: '30', label: 'Last 30 days' }, { value: '90', label: 'Last 90 days' }, { value: '180', label: 'Last 180 days' }];
 const iso = (d) => d.toISOString().slice(0, 10);
@@ -21,7 +22,7 @@ export default function Usage() {
     const from = new Date(Date.now() - Number(range) * 86400000);
     return new URLSearchParams({ from: iso(from), to: iso(to), ...(buId && { buId }), ...(model && { model }) }).toString();
   }, [range, buId, model]);
-  const { data: u, error, loading } = useApi(`/projects/${projectId}/usage?${q}`);
+  const { data: u, error, loading, reload } = useApi(`/projects/${projectId}/usage?${q}`);
   if (loading && !u) return <Loading />;
   if (error) return <ErrorBox error={error} />;
   const t = u.totals;
@@ -35,6 +36,8 @@ export default function Usage() {
           <Select className="w-44" value={buId} onChange={(e) => setBuId(e.target.value)} placeholder="All business units" options={lookups.businessUnit.map((b) => ({ value: b.id, label: b.name }))} />
           <Select className="w-48" value={model} onChange={(e) => setModel(e.target.value)} placeholder="All models" options={meta.models} />
         </>} />
+
+      <AiConnectorsPanel onSynced={reload} />
 
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <Stat icon={Cpu} label="Total tokens" value={fmt.compact(t.totalTokens)} sub={`${fmt.date(u.range.from)} – ${fmt.date(u.range.to)}`} />
@@ -53,7 +56,7 @@ export default function Usage() {
               {u.models.map((m) => <Bar key={m} dataKey={m} stackId="m" fill={colorFor(m, meta.models)} stroke="#fff" strokeWidth={1} maxBarSize={48} />)}
             </BarChart>
           </ChartBox>
-        ) : <Empty title="No telemetry in this range">Usage is ingested from telemetry connectors (e.g. a scheduled Power Automate flow posting to /api/inbound/usage).</Empty>}
+        ) : <Empty title="No telemetry in this range">Connect an AI platform above (Claude, OpenAI, Copilot…) and press Sync now, or post telemetry to /api/inbound/usage.</Empty>}
       </Card>
 
       <div className="grid lg:grid-cols-5 gap-5">

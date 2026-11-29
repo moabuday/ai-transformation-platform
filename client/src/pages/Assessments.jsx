@@ -6,7 +6,7 @@ import { useApp, useApi } from '../context/AppContext.jsx';
 import { Card, Button, Modal, Field, Input, Select, Textarea, Badge, Loading, ErrorBox, PageHeader, Tabs, Table, Progress, Empty, cx } from '../components/ui.jsx';
 import { ChartBox, SERIES, tooltip, legend, axisProps, barRadius } from '../components/charts.jsx';
 
-const BUILDER = ['platform_admin', 'transformation_lead', 'change_manager'];
+const BUILDER = ['platform_admin', 'enterprise_admin', 'transformation_lead', 'change_manager'];
 const SCALE = ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'];
 
 function TakeAssessment({ asg, onDone }) {
@@ -117,14 +117,16 @@ function Assignments({ templates }) {
   const { projectId, lookups, meta, notify, role } = useApp();
   const { data, loading, reload } = useApi(`/projects/${projectId}/assessment-assignments`);
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ templateId: '', title: '', dueDate: '', isBaseline: false, targets: { userIds: [], roles: [], buIds: [], communityIds: [] } });
+  const blank = { templateIds: [], title: '', dueDate: '', isBaseline: false, targets: { userIds: [], roles: [], buIds: [], communityIds: [] } };
+  const [f, setF] = useState(blank);
+  const [tplFilter, setTplFilter] = useState('');
   const [err, setErr] = useState(null);
   const toggle = (k, id) => setF({ ...f, targets: { ...f.targets, [k]: f.targets[k].includes(id) ? f.targets[k].filter((x) => x !== id) : [...f.targets[k], id] } });
   const submit = async () => {
     setErr(null);
     try {
       const r = await api(`/projects/${projectId}/assessment-assignments`, { method: 'POST', body: f });
-      notify(`Assigned to ${r.recipientCount} people`); setOpen(false); reload();
+      notify(r.assignmentCount > 1 ? `${r.assignmentCount} assessments assigned to ${r.recipientCount} people each` : `Assigned to ${r.recipientCount} people`); setOpen(false); setF(blank); reload();
     } catch (e) { setErr(e); }
   };
   if (loading && !data) return <Loading />;
@@ -144,15 +146,31 @@ function Assignments({ templates }) {
         { key: 'dueDate', label: 'Due', render: (r) => fmt.date(r.dueDate) },
         { key: 'rate', label: 'Completion', render: (r) => <div className="w-44"><Progress value={r.rate} color={SERIES[0]} label={`${r.completed}/${r.targeted}`} /></div> },
       ]} />
-      <Modal open={open} onClose={() => setOpen(false)} title="Assign assessment" wide footer={<><Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={submit} disabled={!f.templateId}>Assign</Button></>}>
+      <Modal open={open} onClose={() => setOpen(false)} title="Assign assessment" wide footer={<><Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={submit} disabled={!f.templateIds.length}>{f.templateIds.length > 1 ? `Assign ${f.templateIds.length} assessments` : 'Assign'}</Button></>}>
         <div className="grid sm:grid-cols-3 gap-3 mb-3">
-          <Field label="Template" className="sm:col-span-2"><Select value={f.templateId} onChange={(e) => setF({ ...f, templateId: e.target.value })} placeholder="Choose…" options={templates.map((t) => ({ value: t.id, label: `${t.name} (${t.kind})` }))} /></Field>
-          <Field label="Due date"><Input type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /></Field>
-          <Field label="Title (optional)" className="sm:col-span-2"><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
+          <Field label={`Templates (${f.templateIds.length} selected - one assignment is created per template)`} className="sm:col-span-3">
+            <div className="rounded-lg border border-slate-300">
+              <div className="flex items-center gap-2 border-b border-slate-100 p-1.5">
+                <Input className="h-7 text-xs" placeholder="Filter templates…" value={tplFilter} onChange={(e) => setTplFilter(e.target.value)} />
+                <Button size="sm" variant="ghost" onClick={() => setF({ ...f, templateIds: [...new Set([...f.templateIds, ...templates.filter((t) => t.name.toLowerCase().includes(tplFilter.toLowerCase())).map((t) => t.id)])] })}>Select all</Button>
+                <Button size="sm" variant="ghost" onClick={() => setF({ ...f, templateIds: [] })} disabled={!f.templateIds.length}>Clear</Button>
+              </div>
+              <div className="max-h-44 overflow-y-auto p-2 grid sm:grid-cols-2 gap-x-4 gap-y-1">
+                {templates.filter((t) => t.name.toLowerCase().includes(tplFilter.toLowerCase())).map((t) => (
+                  <label key={t.id} className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" className="mt-0.5" checked={f.templateIds.includes(t.id)} onChange={() => setF({ ...f, templateIds: f.templateIds.includes(t.id) ? f.templateIds.filter((x) => x !== t.id) : [...f.templateIds, t.id] })} />
+                    <span>{t.name} <span className="text-xs text-slate-400">· {t.kind} · {t.questions.length} q</span></span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          </Field>
+          <Field label="Due date" className="sm:col-start-3 sm:row-start-2"><Input type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /></Field>
+          <Field label={f.templateIds.length > 1 ? 'Title prefix (optional)' : 'Title (optional)'} className="sm:col-span-2 sm:row-start-2"><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
           <label className="flex items-center gap-2 text-sm mt-5"><input type="checkbox" checked={f.isBaseline} onChange={(e) => setF({ ...f, isBaseline: e.target.checked })} />Counts as baseline</label>
         </div>
         <div className="grid sm:grid-cols-4 gap-3">
-          <Pick k="roles" label="Roles" opts={Object.entries(meta.roles).filter(([k]) => k !== 'platform_admin').map(([k, r]) => ({ id: k, name: r.label }))} />
+          <Pick k="roles" label="Roles" opts={Object.entries(meta.roles).filter(([k]) => !['platform_admin'].includes(k)).map(([k, r]) => ({ id: k, name: r.label }))} />
           <Pick k="buIds" label="Business units" opts={lookups.businessUnit} />
           <Pick k="communityIds" label="Communities" opts={lookups.community} />
           <Pick k="userIds" label="Specific users" opts={lookups.user} />

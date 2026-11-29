@@ -10,7 +10,7 @@ import { emit, EVENT_CATALOG, sign } from '../services/events.js';
 
 export const integrations = Router();
 integrations.param('projectId', projectParam);
-const INTEG_ROLES = ['platform_admin', 'transformation_lead'];
+const INTEG_ROLES = ['platform_admin', 'enterprise_admin', 'transformation_lead'];
 
 integrations.get('/projects/:projectId/integrations', requireRoles(...INTEG_ROLES), (req, res) => {
   const { tenantId, projectId } = req.ctx;

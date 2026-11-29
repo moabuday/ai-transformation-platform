@@ -9,8 +9,8 @@ export default function Onboarding() {
   const { me, reloadMe, signOut, notify } = useApp();
   const u = me.user;
   const isAdmin = u.role === 'platform_admin';
-  const canCreateProject = isAdmin || u.role === 'transformation_lead';
-  const [t, setT] = useState({ name: '', industry: '', region: '', leadName: '', leadEmail: '' });
+  const canCreateProject = isAdmin || ['enterprise_admin', 'transformation_lead'].includes(u.role);
+  const [t, setT] = useState({ name: '', industry: '', region: '', adminName: '', adminEmail: '', leadName: '', leadEmail: '' });
   const [p, setP] = useState({ tenantId: me.tenants[0]?.id || '', name: '', description: '', startDate: new Date().toISOString().slice(0, 10) });
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -23,7 +23,7 @@ export default function Onboarding() {
   const createTenant = go(async () => {
     const r = await api('/tenants', { method: 'POST', body: t });
     notify(`${r.name} onboarded`);
-    setT({ name: '', industry: '', region: '', leadName: '', leadEmail: '' });
+    setT({ name: '', industry: '', region: '', adminName: '', adminEmail: '', leadName: '', leadEmail: '' });
     const m = await reloadMe();
     setP((s) => ({ ...s, tenantId: s.tenantId || m?.tenants.find((x) => x.id === r.id)?.id || r.id }));
   });
@@ -60,6 +60,8 @@ export default function Onboarding() {
               <Field label="Industry"><Input value={t.industry} onChange={(e) => setT({ ...t, industry: e.target.value })} /></Field>
               <Field label="Region"><Input value={t.region} onChange={(e) => setT({ ...t, region: e.target.value })} /></Field>
               <div />
+              <Field label="Enterprise Admin name (optional)"><Input value={t.adminName} onChange={(e) => setT({ ...t, adminName: e.target.value })} /></Field>
+              <Field label="Enterprise Admin email - manages users, SSO & setup" className="sm:col-span-2"><Input type="email" value={t.adminEmail} onChange={(e) => setT({ ...t, adminEmail: e.target.value })} /></Field>
               <Field label="AI Transformation Lead name (optional)"><Input value={t.leadName} onChange={(e) => setT({ ...t, leadName: e.target.value })} /></Field>
               <Field label="Lead email (they can then sign in)" className="sm:col-span-2"><Input type="email" value={t.leadEmail} onChange={(e) => setT({ ...t, leadEmail: e.target.value })} /></Field>
               <div className="sm:col-span-3 flex justify-end"><Button type="submit" disabled={busy}>Onboard enterprise</Button></div>
@@ -84,7 +86,7 @@ export default function Onboarding() {
         <ErrorBox error={err} />
         <Card title="What happens next">
           <ul className="text-sm text-slate-600 space-y-1.5">
-            {['Enterprise Setup: add business units, AI tech stack, users (by email) and communities', 'Capture baseline metrics and launch the readiness assessment (Phase 1)', 'Invited users sign in with the same email - their role decides what they see'].map((s) => (
+            {['Enterprise Setup: add business units, AI tech stack, users (by email) and communities', 'Capture baseline metrics and launch the readiness assessment (Phase 1)', 'Invited users sign in with the same email - or with company SSO once your Enterprise Admin links your directory'].map((s) => (
               <li key={s} className="flex gap-2"><CheckCircle2 size={15} className="text-emerald-600 shrink-0 mt-0.5" />{s}</li>
             ))}
           </ul>

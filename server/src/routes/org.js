@@ -2,7 +2,8 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { db, uid, scoped } from '../db/store.js';
-import { ROLES, ROLE_KEYS, visibleModules, isFullVisibility } from '../config/roles.js';
+import { ROLES, ROLE_KEYS, visibleModules, isFullVisibility, SETUP_ROLES, TENANT_ADMIN_ROLES } from '../config/roles.js';
+import { validateSsoConfig, SSO_PROVIDERS } from '../services/sso.js';
 import { ENTITIES } from '../config/entities.js';
 import { HttpError, tenantIdFor, projectParam, entityPermissions, requireRoles, actorOf } from '../middleware/context.js';
 import { createProject } from '../services/projectFactory.js';
@@ -12,7 +13,6 @@ import { projectUsers } from '../services/metrics.js';
 export const org = Router();
 org.param('projectId', projectParam);
 
-const SETUP_ROLES = ['platform_admin', 'transformation_lead'];
 
 function tenantGuard(req, tenantId) {
   const u = req.user;
@@ -22,21 +22,42 @@ function tenantGuard(req, tenantId) {
   return t;
 }
 const canSetup = (u) => SETUP_ROLES.includes(u.role);
+const isTenantAdmin = (u) => TENANT_ADMIN_ROLES.includes(u.role);
+/** Tenant roles the acting user may grant. Only Platform/Enterprise Admins can create Enterprise Admins. */
+const assignableRoles = (u) => ROLE_KEYS.filter((r) => r !== 'platform_admin' && (r !== 'enterprise_admin' || isTenantAdmin(u)));
+const emailTaken = (email, exceptId) => db.all('user').some((x) => x.id !== exceptId && (x.email || '').toLowerCase() === email);
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+/** Only keep BU / project references that belong to this tenant (prevents cross-tenant linking). */
+const ownBu = (tenantId, id) => (id && db.get('businessUnit', id)?.tenantId === tenantId ? id : null);
+const ownProjects = (tenantId, ids) => (Array.isArray(ids) ? ids.filter((id) => db.get('project', id)?.tenantId === tenantId) : undefined);
+const safeTenant = ({ apiKey, ...t }) => t;
 
 // ---- Tenants ----
 org.get('/tenants', (req, res) => {
   const u = req.user;
   const list = ROLES[u.role].crossTenant ? db.all('tenant') : db.where('tenant', (t) => t.id === u.tenantId);
-  res.json(list.map(({ apiKey, ...t }) => t));
+  res.json(list.map((t) => ({
+    ...safeTenant(t),
+    ...(ROLES[u.role].crossTenant ? {
+      userCount: db.where('user', (x) => x.tenantId === t.id).length,
+      projectCount: db.where('project', (p) => p.tenantId === t.id).length,
+      admins: db.where('user', (x) => x.tenantId === t.id && x.role === 'enterprise_admin').map((x) => ({ id: x.id, name: x.name, email: x.email, active: !!x.authUid, disabled: !!x.disabled })),
+    } : {}),
+  })));
 });
 
 org.post('/tenants', (req, res) => {
   if (req.user.role !== 'platform_admin') throw new HttpError(403, 'Only Platform Admins can onboard enterprises');
-  const { name, industry, region, leadName, leadEmail } = req.body;
+  const { name, industry, region, leadName, leadEmail, adminName, adminEmail } = req.body;
   if (!name) throw new HttpError(400, 'name is required');
-  if (leadEmail && db.all('user').some((u) => (u.email || '').toLowerCase() === leadEmail.trim().toLowerCase())) throw new HttpError(409, `${leadEmail} is already a platform user`);
+  for (const e of [leadEmail, adminEmail].filter(Boolean)) {
+    if (!EMAIL_RE.test(e.trim())) throw new HttpError(400, `${e} is not a valid email`);
+    if (emailTaken(e.trim().toLowerCase())) throw new HttpError(409, `${e} is already registered on the platform`);
+  }
+  if (leadEmail && adminEmail && leadEmail.trim().toLowerCase() === adminEmail.trim().toLowerCase()) throw new HttpError(400, 'Use different emails for the Enterprise Admin and the Transformation Lead');
   const t = db.insert('tenant', { id: uid('ten'), name, industry, region, apiKey: 'aitp_' + crypto.randomBytes(16).toString('hex'), onboardedAt: new Date().toISOString() });
   // Optional first AI Transformation Lead (acts as the enterprise's setup owner)
+  if (adminEmail) db.insert('user', { id: uid('usr'), tenantId: t.id, name: adminName || adminEmail.split('@')[0], email: adminEmail.trim().toLowerCase(), role: 'enterprise_admin', title: 'Enterprise Admin', buId: null, allProjects: true, projectIds: [] });
   if (leadEmail) db.insert('user', { id: uid('usr'), tenantId: t.id, name: leadName || leadEmail.split('@')[0], email: leadEmail.trim().toLowerCase(), role: 'transformation_lead', title: 'AI Transformation Lead', buId: null, allProjects: true, projectIds: [] });
   emit('tenant.created', { tenantId: t.id, entity: 'tenant', record: { id: t.id, name, industry, region }, actor: actorOf(req) });
   const { apiKey, ...safe } = t;
@@ -51,6 +72,10 @@ org.get('/tenants/:tenantId/overview', (req, res) => {
   const { apiKey, ...tenant } = t;
   res.json({
     tenant: { ...tenant, apiKeyHint: canSetup(req.user) ? apiKey : undefined },
+    sso: canSetup(req.user) ? (t.sso || { enabled: false, provider: 'microsoft', domains: [], entraTenantId: '', autoProvision: true, defaultRole: 'end_user', defaultProjectIds: [], enforce: false }) : undefined,
+    ssoProviders: SSO_PROVIDERS,
+    canManageSso: isTenantAdmin(req.user),
+    assignableRoles: canSetup(req.user) ? assignableRoles(req.user) : [],
     businessUnits: repo.list('businessUnit').map((b) => ({ ...b, userCount: users.filter((u) => u.buId === b.id).length })),
     techStacks: repo.list('techStack'),
     users: users.map((u) => ({ ...u, roleLabel: ROLES[u.role].label })),
@@ -71,10 +96,11 @@ org.post('/tenants/:tenantId/:kind(business-units|tech-stacks|users)', (req, res
     if (!b.name) throw new HttpError(400, 'name is required');
     rec = repo.insert('techStack', { id: uid('ts'), name: b.name, vendor: b.vendor || '', category: b.category || 'Assistant', models: b.models || [], status: b.status || 'Active' });
   } else {
-    if (!b.name || !b.email || !ROLE_KEYS.includes(b.role) || b.role === 'platform_admin') throw new HttpError(400, 'name, email and a valid tenant role are required');
+    if (!b.name || !b.email || !EMAIL_RE.test(String(b.email).trim())) throw new HttpError(400, 'name and a valid email are required');
+    if (!assignableRoles(req.user).includes(b.role)) throw new HttpError(403, b.role === 'enterprise_admin' ? 'Only Platform or Enterprise Admins can create Enterprise Admins' : 'A valid tenant role is required');
     const email = String(b.email).trim().toLowerCase();
-    if (db.all('user').some((u) => (u.email || '').toLowerCase() === email)) throw new HttpError(409, `${email} is already a platform user`);
-    rec = repo.insert('user', { id: uid('usr'), name: b.name, email, role: b.role, title: b.title || '', buId: b.buId || null, allProjects: isFullVisibility(b.role), projectIds: b.projectIds || [] });
+    if (emailTaken(email)) throw new HttpError(409, `${email} is already registered on the platform`);
+    rec = repo.insert('user', { id: uid('usr'), name: b.name, email, role: b.role, title: b.title || '', buId: ownBu(t.id, b.buId), allProjects: isFullVisibility(b.role), projectIds: ownProjects(t.id, b.projectIds) || [] });
   }
   emit(`${req.params.kind.replace(/-(\w)/g, (_, c) => c.toUpperCase()).replace(/s$/, '')}.created`, { tenantId: t.id, entity: req.params.kind, record: rec, actor: actorOf(req) });
   res.status(201).json(rec);
@@ -88,9 +114,11 @@ org.patch('/tenants/:tenantId/users/:userId', (req, res) => {
   const u = repo.get('user', req.params.userId);
   if (!u) throw new HttpError(404, 'User not found');
   const b = req.body;
-  if (b.role && (!ROLE_KEYS.includes(b.role) || b.role === 'platform_admin')) throw new HttpError(400, 'Invalid role');
+  if (u.role === 'enterprise_admin' && !isTenantAdmin(req.user)) throw new HttpError(403, 'Only Platform or Enterprise Admins can change an Enterprise Admin');
+  if (b.role && b.role !== u.role && !assignableRoles(req.user).includes(b.role)) throw new HttpError(403, 'You cannot grant this role');
   if (u.id === req.user.id && b.disabled) throw new HttpError(400, 'You cannot disable yourself');
-  const patch = Object.fromEntries(Object.entries({ name: b.name, title: b.title, buId: b.buId, role: b.role, projectIds: b.projectIds, disabled: b.disabled, isBuHead: b.isBuHead }).filter(([, v]) => v !== undefined));
+  if (u.id === req.user.id && b.role && b.role !== u.role) throw new HttpError(400, 'You cannot change your own role');
+  const patch = Object.fromEntries(Object.entries({ name: b.name, title: b.title, buId: b.buId === undefined ? undefined : ownBu(t.id, b.buId), role: b.role, projectIds: ownProjects(t.id, b.projectIds), disabled: b.disabled, isBuHead: b.isBuHead }).filter(([, v]) => v !== undefined));
   if (patch.role) patch.allProjects = isFullVisibility(patch.role);
   const rec = repo.update('user', u.id, patch);
   emit('user.updated', { tenantId: t.id, entity: 'user', record: rec, actor: actorOf(req) });
@@ -106,6 +134,45 @@ org.post('/tenants/:tenantId/projects', (req, res) => {
   if (!req.user.allProjects && req.user.tenantId === t.id) db.update('user', req.user.id, { projectIds: [...(req.user.projectIds || []), p.id] });
   emit('project.created', { tenantId: t.id, projectId: p.id, entity: 'project', record: p, actor: actorOf(req) });
   res.status(201).json(p);
+});
+
+// ---- Enterprise single sign-on (identity provider integration) ----
+org.put('/tenants/:tenantId/sso', (req, res) => {
+  const t = tenantGuard(req, req.params.tenantId);
+  if (!isTenantAdmin(req.user)) throw new HttpError(403, 'Only Platform or Enterprise Admins can configure single sign-on');
+  let cfg;
+  try { cfg = validateSsoConfig(t.id, req.body || {}); } catch (e) { throw new HttpError(e.status || 400, e.message); }
+  const rec = db.update('tenant', t.id, { sso: { ...cfg, updatedAt: new Date().toISOString(), updatedBy: req.user.name } });
+  emit('tenant.ssoUpdated', { tenantId: t.id, entity: 'tenant', record: { id: t.id, sso: { ...cfg } }, actor: actorOf(req) });
+  res.json(rec.sso);
+});
+
+// ---- Platform administrators (cross-tenant) ----
+function requirePlatformAdmin(req) {
+  if (req.user.role !== 'platform_admin') throw new HttpError(403, 'Only Platform Admins can manage platform administrators');
+}
+org.get('/platform/admins', (req, res) => {
+  requirePlatformAdmin(req);
+  res.json(db.where('user', (u) => u.role === 'platform_admin').map((u) => ({ id: u.id, name: u.name, email: u.email, title: u.title, disabled: !!u.disabled, active: !!u.authUid, lastSignInAt: u.lastSignInAt, createdAt: u.createdAt, isYou: u.id === req.user.id })));
+});
+org.post('/platform/admins', (req, res) => {
+  requirePlatformAdmin(req);
+  const { name, email: raw, title } = req.body || {};
+  const email = String(raw || '').trim().toLowerCase();
+  if (!name || !EMAIL_RE.test(email)) throw new HttpError(400, 'name and a valid email are required');
+  if (emailTaken(email)) throw new HttpError(409, `${email} is already registered on the platform`);
+  const rec = db.insert('user', { id: uid('usr'), tenantId: null, name, email, role: 'platform_admin', title: title || 'Platform Admin', allProjects: true, projectIds: [], invitedBy: req.user.id });
+  emit('platformAdmin.created', { tenantId: null, entity: 'user', record: { id: rec.id, name, email }, actor: actorOf(req) });
+  res.status(201).json(rec);
+});
+org.patch('/platform/admins/:userId', (req, res) => {
+  requirePlatformAdmin(req);
+  const u = db.get('user', req.params.userId);
+  if (!u || u.role !== 'platform_admin') throw new HttpError(404, 'Platform admin not found');
+  const { name, title, disabled } = req.body || {};
+  if (u.id === req.user.id && disabled) throw new HttpError(400, 'You cannot disable yourself');
+  if (disabled && db.where('user', (x) => x.role === 'platform_admin' && !x.disabled && x.id !== u.id).length === 0) throw new HttpError(400, 'At least one active Platform Admin is required');
+  res.json(db.update('user', u.id, Object.fromEntries(Object.entries({ name, title, disabled }).filter(([, v]) => v !== undefined))));
 });
 
 // ---- Project context ----

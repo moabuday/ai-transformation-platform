@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import { api, fmt } from '../api.js';
 import { useApp, useApi } from '../context/AppContext.jsx';
 import { Card, Table, Button, Modal, Field, Input, Select, Textarea, Badge, Loading, ErrorBox, PageHeader, Tabs } from '../components/ui.jsx';
+import { SsoPanel, PlatformAdminsPanel, EnterprisesPanel } from '../components/AdminPanels.jsx';
 
 function QuickForm({ fields, onSubmit, submitLabel = 'Create' }) {
   const [v, setV] = useState(() => Object.fromEntries(fields.map((f) => [f.key, f.default ?? (f.multi ? [] : '')])));
@@ -36,7 +37,8 @@ export default function Setup() {
   const comms = useApi(`/projects/${projectId}/communities`);
   const [tab, setTab] = useState('units');
   const [modal, setModal] = useState(null);
-  const canSetup = ['platform_admin', 'transformation_lead'].includes(user.role);
+  const canSetup = ['platform_admin', 'enterprise_admin', 'transformation_lead'].includes(user.role);
+  const isPlatformAdmin = user.role === 'platform_admin';
   const canComm = canSetup || user.role === 'change_manager';
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox error={error} />;
@@ -54,10 +56,11 @@ export default function Setup() {
     notify('User updated'); setEditUser(null); reload(); refresh();
   };
   const post = (kind) => async (v) => { await api(`/tenants/${tenantId}/${kind}`, { method: 'POST', body: v }); done('Created'); };
-  const roleOpts = Object.entries(meta.roles).filter(([k]) => k !== 'platform_admin').map(([k, r]) => ({ value: k, label: r.label }));
+  const roleOpts = (data.assignableRoles || []).map((k) => ({ value: k, label: meta.roles[k].label }));
+  const editRoleOpts = (u) => (roleOpts.some((o) => o.value === u.role) ? roleOpts : [{ value: u.role, label: meta.roles[u.role].label }, ...roleOpts]);
 
   const FORMS = {
-    tenant: { title: 'Onboard a new enterprise', fields: [{ key: 'name', label: 'Enterprise name', required: true }, { key: 'industry', label: 'Industry' }, { key: 'region', label: 'Region' }, { key: 'leadName', label: 'AI Transformation Lead name' }, { key: 'leadEmail', label: 'Lead email (can sign in)', type: 'email' }], submit: async (v) => { await api('/tenants', { method: 'POST', body: v }); done('Enterprise onboarded - create its first project next'); reloadMe(); } },
+    tenant: { title: 'Onboard a new enterprise', fields: [{ key: 'name', label: 'Enterprise name', required: true }, { key: 'industry', label: 'Industry' }, { key: 'region', label: 'Region' }, { key: 'adminName', label: 'Enterprise Admin name' }, { key: 'adminEmail', label: 'Enterprise Admin email (manages users & SSO)', type: 'email' }, { key: 'leadName', label: 'AI Transformation Lead name' }, { key: 'leadEmail', label: 'Lead email (can sign in)', type: 'email' }], submit: async (v) => { await api('/tenants', { method: 'POST', body: v }); done('Enterprise onboarded - create its first project next'); reloadMe(); } },
     bu: { title: 'Add business / sub-unit', fields: [{ key: 'name', label: 'Name', required: true }, { key: 'code', label: 'Code' }, { key: 'headName', label: 'BU head' }, { key: 'headcount', label: 'Headcount', type: 'number' }, { key: 'parentBuId', label: 'Parent unit', options: buOpts }], submit: post('business-units') },
     ts: { title: 'Configure AI tech stack', fields: [{ key: 'name', label: 'Name (e.g. Microsoft 365 Copilot)', required: true }, { key: 'vendor', label: 'Vendor' }, { key: 'category', label: 'Category', options: ['Assistant', 'Agent Platform', 'Model Platform', 'Assistant / Agents', 'Custom Tool'], default: 'Assistant' }], submit: post('tech-stacks') },
     user: { title: 'Add user', fields: [{ key: 'name', label: 'Full name', required: true }, { key: 'email', label: 'Email / UPN', type: 'email', required: true }, { key: 'role', label: 'Role', options: roleOpts, required: true, default: 'end_user' }, { key: 'title', label: 'Job title' }, { key: 'buId', label: 'Business unit', options: buOpts }, { key: 'projectIds', label: 'Projects (non-leadership roles)', multi: true, wide: true, options: data.projects.map((p) => ({ value: p.id, label: p.name })) }], submit: post('users') },
@@ -79,10 +82,10 @@ export default function Setup() {
     <div className="space-y-5">
       <PageHeader title="Enterprise setup" subtitle={`${data.tenant.name} · ${data.tenant.industry} · ${data.tenant.region}`} phases={[1]}
         actions={<>
-          {user.role === 'platform_admin' && <Button variant="secondary" icon={Plus} onClick={() => setModal('tenant')}>Onboard enterprise</Button>}
+          {isPlatformAdmin && <Button variant="secondary" icon={Plus} onClick={() => setModal('tenant')}>Onboard enterprise</Button>}
           {canSetup && <Button icon={Plus} onClick={() => setModal('project')}>New project</Button>}
         </>} />
-      {user.role === 'platform_admin' && <div className="text-xs text-slate-500">Platform admin: {me.tenants.length} enterprises onboarded ({me.tenants.map((t) => t.name).join(', ')}).</div>}
+      {isPlatformAdmin && <div className="text-xs text-slate-500">Platform admin: {me.tenants.length} enterprises onboarded. Other enterprises' data is never visible to this enterprise's users.</div>}
 
       <Tabs value={tab} onChange={setTab} tabs={[
         { key: 'units', label: 'Business units', count: data.businessUnits.length },
@@ -91,7 +94,13 @@ export default function Setup() {
         { key: 'projects', label: 'Projects', count: data.projects.length },
         { key: 'communities', label: 'Communities (this project)', count: comms.data?.length },
         { key: 'baseline', label: 'Baseline' },
+        ...(canSetup ? [{ key: 'sso', label: 'Identity & SSO' }] : []),
+        ...(isPlatformAdmin ? [{ key: 'enterprises', label: 'All enterprises', count: me.tenants.length }, { key: 'admins', label: 'Platform admins' }] : []),
       ]} />
+
+      {tab === 'sso' && canSetup && <SsoPanel key={JSON.stringify(data.sso)} tenantId={tenantId} data={data} onSaved={reload} />}
+      {tab === 'enterprises' && isPlatformAdmin && <EnterprisesPanel />}
+      {tab === 'admins' && isPlatformAdmin && <PlatformAdminsPanel />}
 
       {tab === 'units' && <Card title="Business / sub-units" actions={add('bu')}><Table rows={data.businessUnits} columns={[
         { key: 'name', label: 'Name', render: (r) => <span className="font-medium">{r.name}</span> }, { key: 'code', label: 'Code' }, { key: 'headName', label: 'Head' },
@@ -110,9 +119,9 @@ export default function Setup() {
           : project.techStackIds.includes(r.id) ? <Badge tone="green">In scope</Badge> : '') },
       ]} empty="No AI tools configured yet (e.g. Microsoft 365 Copilot, Copilot Studio, Claude, Azure OpenAI)" /></Card>}
 
-      {tab === 'users' && <Card title="Users & roles" subtitle="Invite people by email - they sign in with that email. Steering, Transformation Leads and Change Managers see all projects." actions={add('user')}><Table dense rows={data.users} onRowClick={canSetup ? (r) => setEditUser(r) : undefined} columns={[
+      {tab === 'users' && <Card title="Users & roles" subtitle={data.sso?.enabled ? `Company SSO is on for ${data.sso.domains.join(', ')} - those users are created automatically on first sign-in${data.sso.autoProvision ? '' : ' (JIT provisioning off: add them here first)'}. Others: invite by email.` : 'Invite people by email - they sign in with that email. Admins, Steering, Transformation Leads and Change Managers see all projects.'} actions={add('user')}><Table dense rows={data.users} onRowClick={canSetup ? (r) => (r.role === 'enterprise_admin' && !roleOpts.some((o) => o.value === 'enterprise_admin') ? notify('Only Platform or Enterprise Admins can change an Enterprise Admin', 'error') : setEditUser(r)) : undefined} columns={[
         { key: 'state', label: '', render: (r) => (r.disabled ? <Badge tone="red">Disabled</Badge> : r.authUid ? <Badge tone="green">Active</Badge> : <Badge tone="amber">Invited</Badge>) },
-        { key: 'name', label: 'Name', render: (r) => <span className="font-medium">{r.name}</span> }, { key: 'email', label: 'Email' }, { key: 'roleLabel', label: 'Role', render: (r) => <Badge tone={r.allProjects ? 'indigo' : 'slate'}>{r.roleLabel}</Badge> },
+        { key: 'name', label: 'Name', render: (r) => <span className="font-medium">{r.name}</span> }, { key: 'email', label: 'Email', render: (r) => <span>{r.email}{r.ssoProvider && <Badge tone="blue" className="ml-1.5">SSO</Badge>}</span> }, { key: 'roleLabel', label: 'Role', render: (r) => <Badge tone={r.role === 'enterprise_admin' ? 'violet' : r.allProjects ? 'indigo' : 'slate'}>{r.roleLabel}</Badge> },
         { key: 'title', label: 'Title' }, { key: 'buId', label: 'BU', render: (r) => data.businessUnits.find((b) => b.id === r.buId)?.name || '–' },
         { key: 'projects', label: 'Projects', render: (r) => (r.allProjects ? 'All' : (r.projectIds || []).map((id) => data.projects.find((p) => p.id === id)?.name).filter(Boolean).join(', ')) },
       ]} /></Card>}
@@ -143,7 +152,7 @@ export default function Setup() {
         {editUser && <QuickForm key={editUser.id} submitLabel="Save" onSubmit={saveUser} fields={[
           { key: 'name', label: 'Full name', required: true, default: editUser.name },
           { key: 'title', label: 'Job title', default: editUser.title || '' },
-          { key: 'role', label: 'Role', options: roleOpts, required: true, default: editUser.role },
+          { key: 'role', label: 'Role', options: editRoleOpts(editUser), required: true, default: editUser.role },
           { key: 'buId', label: 'Business unit', options: buOpts, default: editUser.buId || '' },
           { key: 'disabled', label: 'Access', options: [{ value: 'no', label: 'Enabled' }, { value: 'yes', label: 'Disabled' }], required: true, default: editUser.disabled ? 'yes' : 'no' },
           { key: 'projectIds', label: 'Projects (non-leadership roles)', multi: true, wide: true, default: editUser.projectIds || [], options: data.projects.map((p) => ({ value: p.id, label: p.name })) },

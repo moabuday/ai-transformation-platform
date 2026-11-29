@@ -46,7 +46,7 @@ entities.get('/projects/:projectId/e/:entity', (req, res) => {
   let rows = req.ctx.repo.list(req.params.entity);
   if (perm.ownOnly) rows = rows.filter((r) => r.createdBy === req.user.id || r.assigneeId === req.user.id);
   // Non-full-visibility roles only see tasks for their role or assigned to them.
-  if (req.params.entity === 'task' && !req.user.allProjects && !['platform_admin'].includes(req.ctx.role)) {
+  if (req.params.entity === 'task' && !req.user.allProjects && !['platform_admin', 'enterprise_admin'].includes(req.ctx.role)) {
     rows = rows.filter((t) => t.ownerRole === req.ctx.role || t.assigneeId === req.user.id);
   }
   rows = [...rows].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));

@@ -24,6 +24,7 @@ export const COLLECTIONS = [
   'assessmentTemplate', 'assessmentAssignment', 'assessmentResponse', 'workflowVideo', 'webhookSubscription', 'outbox',
   'quickWin', 'agentRequirement', 'designSpec', 'signOff', 'enablementPlan', 'kpi', 'kpiReading', 'usageRecord',
   'licenseAllocation', 'pilotCohort', 'championLog', 'issue', 'scalingWave', 'handoverItem', 'optimizationItem', 'pulseCheck',
+  'aiConnector',
 ];
 
 let data = {};

@@ -3,7 +3,7 @@
 // Local development can set DEV_AUTH=1 to use an `x-dev-email` header instead (never enabled in Cloud Functions).
 import { db, scoped, USE_FIRESTORE } from '../db/store.js';
 import { verifyIdToken, resolveUser } from '../services/auth.js';
-import { ROLES, isFullVisibility, canViewModule } from '../config/roles.js';
+import { ROLES, isFullVisibility, canViewModule, withEnterpriseAdmin } from '../config/roles.js';
 import { ENTITIES } from '../config/entities.js';
 
 export class HttpError extends Error {
@@ -20,14 +20,14 @@ export async function authenticate(req, _res, next) {
     let identity;
     if (process.env.DEV_AUTH === '1' && !USE_FIRESTORE && req.header('x-dev-email')) {
       const email = req.header('x-dev-email');
-      identity = { email, name: email.split('@')[0], uid: `dev-${email}`, emailVerified: true };
+      identity = { email, name: email.split('@')[0], uid: `dev-${email}`, emailVerified: true, provider: 'password' };
     } else {
       const h = req.header('authorization') || '';
       const token = h.startsWith('Bearer ') ? h.slice(7) : req.query.token;
       if (!token) return next(new HttpError(401, 'Sign-in required'));
       let decoded;
       try { decoded = await verifyIdToken(token); } catch { return next(new HttpError(401, 'Your session has expired - please sign in again')); }
-      identity = { email: decoded.email, name: decoded.name, uid: decoded.uid, emailVerified: !!decoded.email_verified };
+      identity = { email: decoded.email, name: decoded.name, uid: decoded.uid, emailVerified: !!decoded.email_verified, provider: decoded.firebase?.sign_in_provider || 'password' };
     }
     const r = resolveUser(identity);
     if (r.error) return next(Object.assign(new HttpError(403, r.error), { code: r.code }));
@@ -95,7 +95,8 @@ export function requireModule(moduleKey) {
   };
 }
 
-export function requireRoles(...roles) {
+export function requireRoles(...given) {
+  const roles = withEnterpriseAdmin(given);
   return (req, _res, next) => {
     const role = req.ctx?.role || req.user.role;
     if (!roles.includes(role)) return next(new HttpError(403, `Requires one of: ${roles.map((r) => ROLES[r].label).join(', ')}`));

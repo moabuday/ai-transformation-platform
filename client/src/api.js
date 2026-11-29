@@ -60,3 +60,14 @@ export const fmt = {
     return `${Math.round(m / 1440)}d ago`;
   },
 };
+
+// ---- Enterprise SSO hand-off ----
+// While a company sign-in is being verified (/sso/exchange), profile loading waits so the user record exists first.
+let ssoGate = Promise.resolve();
+let ssoError = null;
+export const setSsoGate = (p) => { ssoGate = p; };
+export const waitSsoGate = () => ssoGate;
+export const takeSsoError = () => { const e = ssoError; ssoError = null; return e; };
+export const setSsoError = (e) => { ssoError = e; };
+/** Signed in with a company identity provider (Microsoft / Google) rather than email & password. */
+export const isFederated = (u) => !!u?.providerData?.some((p) => p.providerId !== 'password');

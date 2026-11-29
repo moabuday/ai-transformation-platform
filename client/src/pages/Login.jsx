@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import {
   signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail,
-  GoogleAuthProvider, signInWithPopup, updateProfile, reload,
+  GoogleAuthProvider, OAuthProvider, signInWithPopup, updateProfile, reload, signOut as fbSignOut,
 } from 'firebase/auth';
-import { Sparkles, MailCheck, ShieldAlert, LogOut } from 'lucide-react';
+import { Sparkles, MailCheck, ShieldAlert, LogOut, Building2, ArrowLeft } from 'lucide-react';
+import { api, setSsoGate, setSsoError, takeSsoError } from '../api.js';
 import { auth } from '../firebase.js';
 import { useApp } from '../context/AppContext.jsx';
 import { Button, Field, Input, cx } from '../components/ui.jsx';
@@ -19,7 +20,10 @@ const friendly = (e) => ({
   'auth/weak-password': 'Password must be at least 6 characters.',
   'auth/popup-closed-by-user': 'Sign-in window was closed.',
   'auth/operation-not-allowed': 'This sign-in method is not enabled for the platform yet.',
-  'auth/unauthorized-domain': 'This site is not yet authorized for Google sign-in - use email & password.',
+  'auth/unauthorized-domain': 'This site is not yet authorized for this sign-in method - use email & password.',
+  'auth/account-exists-with-different-credential': 'This email already has a password account here. Sign in with email & password, or ask your admin to remove the old account so you can use company sign-in.',
+  'auth/popup-blocked': 'Your browser blocked the sign-in window - allow pop-ups for this site and try again.',
+  'auth/cancelled-popup-request': 'Sign-in window was closed.',
 }[e.code] || e.message);
 
 function Shell({ children }) {
@@ -75,14 +79,36 @@ export function AccessProblem({ error }) {
 export default function Login() {
   const [mode, setMode] = useState('signin');
   const [f, setF] = useState({ name: '', email: '', password: '' });
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(() => takeSsoError() || '');
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
   const run = (fn) => async (e) => {
     e?.preventDefault();
     setErr(''); setInfo(''); setBusy(true);
-    try { await fn(); } catch (x) { setErr(friendly(x)); } finally { setBusy(false); }
+    try { await fn(); } catch (x) { takeSsoError(); setErr(friendly(x)); } finally { setBusy(false); }
   };
+  // Enterprise single sign-on: discover the company's identity provider from the work email, sign in there,
+  // then have the API verify the provider's ID token and link / auto-create the user (no separate account needed).
+  const companySignIn = run(async () => {
+    const email = f.email.trim();
+    if (!email) throw new Error('Enter your work email.');
+    const d = await api(`/sso/discover?email=${encodeURIComponent(email)}`);
+    const provider = d.provider === 'microsoft' ? new OAuthProvider('microsoft.com') : new GoogleAuthProvider();
+    ['openid', 'email', 'profile'].forEach((s) => provider.addScope(s));
+    provider.setCustomParameters(d.params);
+    let release;
+    setSsoGate(new Promise((r) => { release = r; }));
+    try {
+      const result = await signInWithPopup(auth, provider);
+      const cred = d.provider === 'microsoft' ? OAuthProvider.credentialFromResult(result) : GoogleAuthProvider.credentialFromResult(result);
+      if (!cred?.idToken) throw new Error('Your identity provider did not return an ID token.');
+      await api('/sso/exchange', { method: 'POST', body: { idpToken: cred.idToken } });
+    } catch (x) {
+      setSsoError(friendly(x));
+      if (auth.currentUser) await fbSignOut(auth).catch(() => {});
+      throw x;
+    } finally { release(); }
+  });
   const signIn = run(() => signInWithEmailAndPassword(auth, f.email.trim(), f.password));
   const signUp = run(async () => {
     const cred = await createUserWithEmailAndPassword(auth, f.email.trim(), f.password);
@@ -94,6 +120,16 @@ export default function Login() {
 
   return (
     <Shell>
+      {mode === 'sso' ? (
+        <form onSubmit={companySignIn} className="space-y-3">
+          <div className="flex items-center gap-2 text-slate-900 font-semibold"><Building2 size={16} className="text-indigo-600" />Sign in with your company account</div>
+          <p className="text-xs text-slate-500">Use your organization's Microsoft 365 / Entra ID or Google Workspace account - no separate password needed.</p>
+          <Field label="Work email"><Input type="email" required autoFocus value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" placeholder="you@company.com" /></Field>
+          {err && <div className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2">{err}</div>}
+          <Button type="submit" className="w-full" disabled={busy}>{busy ? 'Signing in…' : 'Continue'}</Button>
+          <button type="button" onClick={() => { setMode('signin'); setErr(''); }} className="flex items-center gap-1 mx-auto text-xs text-slate-500 hover:text-slate-700"><ArrowLeft size={12} />Back to email &amp; password</button>
+        </form>
+      ) : <>
       <div className="flex gap-1 mb-5 bg-slate-100 rounded-lg p-1">
         {[['signin', 'Sign in'], ['signup', 'Create account']].map(([k, l]) => (
           <button key={k} onClick={() => { setMode(k); setErr(''); }} className={cx('flex-1 rounded-md py-1.5 text-sm font-medium', mode === k ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500')}>{l}</button>
@@ -114,8 +150,11 @@ export default function Login() {
         Continue with Google
       </Button>
       </>}
+      <div className="flex items-center gap-3 my-4 text-xs text-slate-400"><div className="h-px bg-slate-200 flex-1" />or<div className="h-px bg-slate-200 flex-1" /></div>
+      <Button variant="secondary" icon={Building2} className="w-full" onClick={() => { setMode('sso'); setErr(''); }} disabled={busy}>Sign in with your company account (SSO)</Button>
       {mode === 'signin' && <button onClick={reset} className="block mx-auto mt-4 text-xs text-indigo-600 hover:underline">Forgot password?</button>}
-      <p className="text-[11px] text-slate-400 mt-5 text-center">Access is by invitation: your Platform Admin or AI Transformation Lead adds your email in Enterprise Setup.</p>
+      </>}
+      <p className="text-[11px] text-slate-400 mt-5 text-center">Access is by invitation or through your company's single sign-on, set up by your Enterprise Admin.</p>
     </Shell>
   );
 }

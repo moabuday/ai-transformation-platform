@@ -51,20 +51,31 @@ assessments.get('/projects/:projectId/assessment-assignments', (req, res) => {
   res.json(req.ctx.repo.list('assessmentAssignment').map((a) => ({ ...a, templateName: tpl[a.templateId], ...completion.assignments.find((c) => c.assignmentId === a.id) })));
 });
 
-/** Assign to specific users, roles, BUs and/or communities. */
+/**
+ * Assign one or more templates to specific users, roles, BUs and/or communities.
+ * Body: { templateIds: [...] } (or legacy { templateId }) - one assignment is created per template.
+ */
 assessments.post('/projects/:projectId/assessment-assignments', requireRoles(...BUILDER_ROLES), (req, res) => {
-  const { templateId, title, dueDate, targets = {}, isBaseline = false } = req.body;
-  const tpl = templatesFor(req.ctx).find((t) => t.id === templateId);
-  if (!tpl) throw new HttpError(404, 'Template not found');
+  const { templateId, templateIds, title, dueDate, targets = {}, isBaseline = false } = req.body;
+  const ids = [...new Set((Array.isArray(templateIds) && templateIds.length ? templateIds : [templateId]).filter(Boolean))];
+  if (!ids.length) throw new HttpError(400, 'Select at least one assessment template');
+  const available = templatesFor(req.ctx);
+  const tpls = ids.map((id) => available.find((t) => t.id === id));
+  if (tpls.some((t) => !t)) throw new HttpError(404, 'Template not found');
+  const cleanTargets = { userIds: targets.userIds || [], roles: targets.roles || [], buIds: targets.buIds || [], communityIds: targets.communityIds || [] };
+  if (!Object.values(cleanTargets).some((v) => v.length)) throw new HttpError(400, 'Choose at least one target (role, business unit, community or user)');
   const users = projectUsers(req.ctx.project);
-  const a = req.ctx.repo.insert('assessmentAssignment', {
-    id: uid('asg'), templateId, title: title || tpl.name, dueDate: dueDate || null, isBaseline: !!isBaseline,
-    targets: { userIds: targets.userIds || [], roles: targets.roles || [], buIds: targets.buIds || [], communityIds: targets.communityIds || [] },
-    assignedBy: req.user.id, assignedByName: req.user.name, status: 'Open',
+  const communities = req.ctx.repo.list('community');
+  const created = tpls.map((tpl) => {
+    const a = req.ctx.repo.insert('assessmentAssignment', {
+      id: uid('asg'), templateId: tpl.id, title: title ? (tpls.length > 1 ? `${title} – ${tpl.name}` : title) : tpl.name, dueDate: dueDate || null, isBaseline: !!isBaseline,
+      targets: cleanTargets, assignedBy: req.user.id, assignedByName: req.user.name, status: 'Open',
+    });
+    const recipients = resolveTargets(a, users, communities).map((id) => users.find((u) => u.id === id)).map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role }));
+    emit('assessment.assigned', { tenantId: req.ctx.tenantId, projectId: req.ctx.projectId, entity: 'assessmentAssignment', record: a, actor: actorOf(req), data: { ...a, templateName: tpl.name, recipients } });
+    return { ...a, recipientCount: recipients.length };
   });
-  const recipients = resolveTargets(a, users, req.ctx.repo.list('community')).map((id) => users.find((u) => u.id === id)).map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role }));
-  emit('assessment.assigned', { tenantId: req.ctx.tenantId, projectId: req.ctx.projectId, entity: 'assessmentAssignment', record: a, actor: actorOf(req), data: { ...a, templateName: tpl.name, recipients } });
-  res.status(201).json({ ...a, recipientCount: recipients.length });
+  res.status(201).json({ ...created[0], assignments: created, assignmentCount: created.length, recipientCount: created[0].recipientCount });
 });
 
 /** Assessments assigned to the current user. */

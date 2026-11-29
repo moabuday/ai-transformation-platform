@@ -1,7 +1,7 @@
 // Metadata-driven entity definitions for project-scoped "log" records.
 // Drives: generic CRUD API, role/phase-filtered logging forms on the client,
 // and Dataverse-friendly schema documentation (see docs/SCHEMA.md).
-import { ROLE_KEYS, FULL_VIS, ROLES } from './roles.js';
+import { ROLE_KEYS, FULL_VIS, ROLES, withEnterpriseAdmin } from './roles.js';
 
 export const AI_MODELS = [
   'Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5',
@@ -296,4 +296,9 @@ export function dvType(field) {
     date: 'Date only', url: 'Single line of text (URL)', select: 'Choice', ref: 'Lookup',
     multiref: 'Multiple lines of text (JSON id array) / N:N relationship', tags: 'Multiple lines of text (JSON array)',
   })[field.type] || 'Single line of text';
+}
+
+// Enterprise Admins get the same entity rights as Platform Admins (within their own enterprise).
+for (const e of Object.values(ENTITIES)) {
+  for (const k of ['view', 'create', 'edit', 'approve', 'ownOnlyRoles']) if (Array.isArray(e[k])) e[k] = withEnterpriseAdmin(e[k]);
 }

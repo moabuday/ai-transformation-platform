@@ -9,7 +9,7 @@ export const timeline = Router();
 timeline.param('projectId', projectParam);
 
 const EDIT_ROLES = MODULES.timeline.edit;
-const GATE_ROLES = ['platform_admin', 'steering', 'transformation_lead'];
+const GATE_ROLES = ['platform_admin', 'enterprise_admin', 'steering', 'transformation_lead'];
 
 timeline.get('/projects/:projectId/timeline', (req, res) => {
   const { repo, role, user } = req.ctx;
@@ -93,7 +93,7 @@ timeline.post('/projects/:projectId/phases/advance', requireRoles(...GATE_ROLES)
   const cur = repo.list('phase').find((p) => p.number === project.currentPhase);
   if (project.currentPhase >= 5) throw new HttpError(400, 'Project is already in the final phase');
   const unmet = cur.gates.filter((g) => !g.met);
-  if (unmet.length && !(req.body.override && ['steering', 'platform_admin'].includes(role) && req.body.justification)) {
+  if (unmet.length && !(req.body.override && ['steering', 'platform_admin', 'enterprise_admin'].includes(role) && req.body.justification)) {
     throw new HttpError(422, 'Gate check failed - unmet criteria', unmet.map((g) => g.label));
   }
   const next = repo.list('phase').find((p) => p.number === project.currentPhase + 1);

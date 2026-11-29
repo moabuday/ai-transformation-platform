@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut as fbSignOut } from 'firebase/auth';
-import { api, setApiContext } from '../api.js';
+import { api, setApiContext, waitSsoGate, isFederated } from '../api.js';
 import { auth } from '../firebase.js';
 
 const AppCtx = createContext(null);
@@ -59,6 +59,8 @@ export function AppProvider({ children }) {
   const loadMe = useCallback(async () => {
     setMeError(null);
     try {
+      await waitSsoGate().catch(() => {});
+      if (auth && !auth.currentUser) return null;
       const m = await api('/me');
       setMe(m);
       const saved = store.get(`aitp.project.${m.user.id}`);
@@ -77,7 +79,7 @@ export function AppProvider({ children }) {
     setMe(null);
     setBundle(null);
     setProjectIdState(null);
-    if (authUser && (authUser.emailVerified || !auth)) loadMe();
+    if (authUser && (authUser.emailVerified || !auth || isFederated(authUser))) loadMe();
   }, [authUser, loadMe]);
 
   const loadBundle = useCallback(async (pid) => {

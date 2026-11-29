@@ -2,6 +2,7 @@ import { Routes, Route } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { useApp } from './context/AppContext.jsx';
 import { auth } from './firebase.js';
+import { isFederated } from './api.js';
 import { Layout } from './components/Layout.jsx';
 import { Loading, Empty } from './components/ui.jsx';
 import Login, { VerifyEmail, AccessProblem } from './pages/Login.jsx';
@@ -50,7 +51,7 @@ export default function App() {
   }
   if (authUser === undefined) return <Loading />;
   if (!authUser) return auth ? <Login /> : <Empty title="Firebase is not configured for this build" />;
-  if (auth && !authUser.emailVerified) return <VerifyEmail />;
+  if (auth && !authUser.emailVerified && !isFederated(authUser)) return <VerifyEmail />;
   if (meError) return <AccessProblem error={meError} />;
   if (!meta || !me) return <Loading />;
   if (!me.projects.length) return <Onboarding />;
