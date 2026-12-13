@@ -1,9 +1,9 @@
 // Enterprise (tenant), business unit, tech stack, user, project & community setup.
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { db, uid, scoped } from '../db/store.js';
+import { db, uid, scoped, COLLECTIONS } from '../db/store.js';
 import { ROLES, ROLE_KEYS, MODULES, isFullVisibility, SETUP_ROLES, TENANT_ADMIN_ROLES } from '../config/roles.js';
-import { can, canView, accessFor, roleLabel, cleanRoleConfig, cleanFieldDefs, customValues, CONFIGURABLE_ROLES, FIELD_KINDS } from '../services/access.js';
+import { can, canView, accessFor, roleLabel, cleanRoleConfig, cleanFieldDefs, customValues, baseRole, userRole, CONFIGURABLE_ROLES, FIELD_KINDS } from '../services/access.js';
 import { cleanBaselines } from '../services/metrics.js';
 import { validateSsoConfig, SSO_PROVIDERS } from '../services/sso.js';
 import { ENTITIES } from '../config/entities.js';
@@ -23,10 +23,12 @@ function tenantGuard(req, tenantId) {
   if (!t) throw new HttpError(404, 'Tenant not found');
   return t;
 }
-const canSetup = (u, tenantId) => can(tenantId, u.role, 'setup', 'manage', SETUP_ROLES);
+const canSetup = (u, tenantId) => can(tenantId, userRole(u), 'setup', 'manage', SETUP_ROLES);
 const isTenantAdmin = (u) => TENANT_ADMIN_ROLES.includes(u.role);
 /** Tenant roles the acting user may grant. Only Platform/Enterprise Admins can create Enterprise Admins. */
-const assignableRoles = (u) => ROLE_KEYS.filter((r) => r !== 'platform_admin' && (r !== 'enterprise_admin' || isTenantAdmin(u)));
+const assignableRoles = (u, t) => [...ROLE_KEYS.filter((r) => r !== 'platform_admin' && (r !== 'enterprise_admin' || isTenantAdmin(u))), ...Object.keys(t.customRoles || {})];
+/** Stored form of a chosen role: the built-in role, plus the enterprise's own role if one was picked. */
+const roleFields = (tenantId, ref) => { const role = baseRole(tenantId, ref); return { role, customRole: role === ref ? undefined : ref }; };
 const emailTaken = (email, exceptId) => db.all('user').some((x) => x.id !== exceptId && (x.email || '').toLowerCase() === email);
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 /** Only keep BU / project references that belong to this tenant (prevents cross-tenant linking). */
@@ -88,14 +90,17 @@ org.get('/tenants/:tenantId/overview',(req, res) => {
     sso: canSetup(req.user, t.id) ? (t.sso || { enabled: false, provider: 'microsoft', domains: [], entraTenantId: '', autoProvision: true, defaultRole: 'end_user', defaultProjectIds: [], enforce: false }) : undefined,
     ssoProviders: SSO_PROVIDERS,
     canManageSso: isTenantAdmin(req.user),
-    assignableRoles: canSetup(req.user, t.id) ? assignableRoles(req.user) : [],
+    assignableRoles: canSetup(req.user, t.id) ? assignableRoles(req.user, t) : [],
+    roleOptions: canSetup(req.user, t.id) ? assignableRoles(req.user, t).map((r) => ({ value: r, label: roleLabel(t.id, r) })) : [],
+    customRoles: t.customRoles || {},
+    canDeleteProjects: isTenantAdmin(req.user),
     canManageSettings: isTenantAdmin(req.user),
-    configurableRoles: CONFIGURABLE_ROLES,
+    configurableRoles: [...CONFIGURABLE_ROLES, ...Object.keys(t.customRoles || {})],
     roleConfig: t.roleConfig || {},
     customFields: t.customFields || {},
     businessUnits: repo.list('businessUnit').map((b) => ({ ...b, userCount: users.filter((u) => u.buId === b.id).length })),
     techStacks: repo.list('techStack'),
-    users: users.map((u) => ({ ...u, roleLabel: roleLabel(t.id, u.role) })),
+    users: users.map((u) => ({ ...u, roleRef: userRole(u), roleLabel: roleLabel(t.id, userRole(u)) })),
     projects: projects.map((p) => ({ ...p, communityCount: db.where('community', (c) => c.projectId === p.id).length })),
   });
 });
@@ -115,10 +120,11 @@ org.post('/tenants/:tenantId/:kind(business-units|tech-stacks|users)', (req, res
     rec = repo.insert('techStack', { id: uid('ts'), name: b.name, vendor: b.vendor || '', category: b.category || 'Assistant', models: b.models || [], status: b.status || 'Active', custom });
   } else {
     if (!b.name || !b.email || !EMAIL_RE.test(String(b.email).trim())) throw new HttpError(400, 'name and a valid email are required');
-    if (!assignableRoles(req.user).includes(b.role)) throw new HttpError(403, b.role === 'enterprise_admin' ? 'Only Platform or Enterprise Admins can create Enterprise Admins' : 'A valid tenant role is required');
+    if (!assignableRoles(req.user, t).includes(b.role)) throw new HttpError(403, b.role === 'enterprise_admin' ? 'Only Platform or Enterprise Admins can create Enterprise Admins' : 'A valid tenant role is required');
     const email = String(b.email).trim().toLowerCase();
     if (emailTaken(email)) throw new HttpError(409, `${email} is already registered on the platform`);
-    rec = repo.insert('user', { id: uid('usr'), name: b.name, email, role: b.role, title: b.title || '', buId: ownBu(t.id, b.buId), allProjects: isFullVisibility(b.role), projectIds: ownProjects(t.id, b.projectIds) || [], custom });
+    const { role, customRole } = roleFields(t.id, b.role);
+    rec = repo.insert('user', { id: uid('usr'), name: b.name, email, role, ...(customRole ? { customRole } : {}), title: b.title || '', buId: ownBu(t.id, b.buId), allProjects: isFullVisibility(role), projectIds: ownProjects(t.id, b.projectIds) || [], custom });
   }
   emit(`${req.params.kind.replace(/-(\w)/g, (_, c) => c.toUpperCase()).replace(/s$/, '')}.created`, { tenantId: t.id, entity: req.params.kind, record: rec, actor: actorOf(req) });
   res.status(201).json(rec);
@@ -133,11 +139,11 @@ org.patch('/tenants/:tenantId/users/:userId', (req, res) => {
   if (!u) throw new HttpError(404, 'User not found');
   const b = req.body;
   if (u.role === 'enterprise_admin' && !isTenantAdmin(req.user)) throw new HttpError(403, 'Only Platform or Enterprise Admins can change an Enterprise Admin');
-  if (b.role && b.role !== u.role && !assignableRoles(req.user).includes(b.role)) throw new HttpError(403, 'You cannot grant this role');
+  if (b.role && b.role !== userRole(u) && !assignableRoles(req.user, t).includes(b.role)) throw new HttpError(403, 'You cannot grant this role');
   if (u.id === req.user.id && b.disabled) throw new HttpError(400, 'You cannot disable yourself');
-  if (u.id === req.user.id && b.role && b.role !== u.role) throw new HttpError(400, 'You cannot change your own role');
-  const patch = Object.fromEntries(Object.entries({ name: b.name, title: b.title, buId: b.buId === undefined ? undefined : ownBu(t.id, b.buId), role: b.role, projectIds: ownProjects(t.id, b.projectIds), disabled: b.disabled, isBuHead: b.isBuHead }).filter(([, v]) => v !== undefined));
-  if (patch.role) patch.allProjects = isFullVisibility(patch.role);
+  if (u.id === req.user.id && b.role && b.role !== userRole(u)) throw new HttpError(400, 'You cannot change your own role');
+  const patch = Object.fromEntries(Object.entries({ name: b.name, title: b.title, buId: b.buId === undefined ? undefined : ownBu(t.id, b.buId), projectIds: ownProjects(t.id, b.projectIds), disabled: b.disabled, isBuHead: b.isBuHead }).filter(([, v]) => v !== undefined));
+  if (b.role) Object.assign(patch, roleFields(t.id, b.role), { allProjects: isFullVisibility(baseRole(t.id, b.role)) });
   if (b.custom) patch.custom = customValues(t.id, 'user', b.custom, u.custom);
   const rec = repo.update('user', u.id, patch);
   emit('user.updated', { tenantId: t.id, entity: 'user', record: rec, actor: actorOf(req) });
@@ -187,13 +193,109 @@ function tenantAdminOnly(req) {
 org.put('/tenants/:tenantId/roles/:role', (req, res) => {
   const t = tenantAdminOnly(req);
   const { role } = req.params;
-  if (!CONFIGURABLE_ROLES.includes(role)) throw new HttpError(400, 'This role cannot be changed');
-  const roleConfig = { ...(t.roleConfig || {}), [role]: cleanRoleConfig(req.body) };
+  const custom = !!t.customRoles?.[role];
+  if (!custom && !CONFIGURABLE_ROLES.includes(role)) throw new HttpError(400, 'This role cannot be changed');
+  const next = cleanRoleConfig(req.body);
+  if (custom && !next.label) next.label = t.roleConfig?.[role]?.label;
+  const roleConfig = { ...(t.roleConfig || {}), [role]: next };
   if (!Object.keys(roleConfig[role]).length) delete roleConfig[role];
   db.update('tenant', t.id, { roleConfig });
   emit('tenant.rolesUpdated', { tenantId: t.id, entity: 'tenant', record: { id: t.id, role, config: roleConfig[role] || null }, actor: actorOf(req) });
   res.json(roleConfig[role] || {});
 });
+org.post('/tenants/:tenantId/roles', (req, res) => {
+  const t = tenantAdminOnly(req);
+  const label = String(req.body.label || '').trim().slice(0, 60);
+  const { basedOn } = req.body;
+  if (!label) throw new HttpError(400, 'Role name is required');
+  if (!CONFIGURABLE_ROLES.includes(basedOn)) throw new HttpError(400, 'Choose the standard role to start from');
+  const taken = [...ROLE_KEYS, ...Object.keys(t.customRoles || {})].some((r) => roleLabel(t.id, r).toLowerCase() === label.toLowerCase());
+  if (taken) throw new HttpError(409, `A role called "${label}" already exists`);
+  const key = uid('custom');
+  db.update('tenant', t.id, { customRoles: { ...(t.customRoles || {}), [key]: { basedOn } }, roleConfig: { ...(t.roleConfig || {}), [key]: { label } } });
+  emit('tenant.roleCreated', { tenantId: t.id, entity: 'tenant', record: { id: t.id, role: key, label, basedOn }, actor: actorOf(req) });
+  res.status(201).json({ key, label, basedOn });
+});
+org.delete('/tenants/:tenantId/roles/:role', (req, res) => {
+  const t = tenantAdminOnly(req);
+  const { role } = req.params;
+  if (!t.customRoles?.[role]) throw new HttpError(404, 'Only roles you created can be deleted');
+  // People holding it fall back to the standard role it was based on.
+  for (const u of db.where('user', (x) => x.tenantId === t.id && x.customRole === role)) db.update('user', u.id, { customRole: undefined });
+  const { [role]: _r, ...customRoles } = t.customRoles;
+  const { [role]: _c, ...roleConfig } = t.roleConfig || {};
+  db.update('tenant', t.id, { customRoles, roleConfig });
+  emit('tenant.roleDeleted', { tenantId: t.id, entity: 'tenant', record: { id: t.id, role }, actor: actorOf(req) });
+  res.status(204).end();
+});
+
+// ---- Deleting records ----
+function setupTenant(req) {
+  const t = tenantGuard(req, req.params.tenantId);
+  if (!canSetup(req.user, t.id)) throw new HttpError(403, 'Your role cannot change Enterprise Setup');
+  return t;
+}
+const deleted = (req, t, coll, rec) => emit(`${coll}.deleted`, { tenantId: t.id, entity: coll, record: { id: rec.id, name: rec.name }, actor: actorOf(req) });
+const without = (list, id) => (list || []).filter((x) => x !== id);
+
+org.delete('/tenants/:tenantId/business-units/:id', (req, res) => {
+  const t = setupTenant(req);
+  const repo = scoped({ tenantId: t.id });
+  const bu = repo.get('businessUnit', req.params.id);
+  if (!bu) throw new HttpError(404, 'Business unit not found');
+  for (const coll of ['user', 'community']) for (const r of repo.list(coll, (x) => x.buId === bu.id)) db.update(coll, r.id, { buId: null });
+  for (const r of repo.list('businessUnit', (x) => x.parentBuId === bu.id)) db.update('businessUnit', r.id, { parentBuId: null });
+  for (const p of repo.list('project', (x) => (x.buIds || []).includes(bu.id))) db.update('project', p.id, { buIds: without(p.buIds, bu.id) });
+  db.remove('businessUnit', bu.id);
+  deleted(req, t, 'businessUnit', bu);
+  res.status(204).end();
+});
+
+org.delete('/tenants/:tenantId/tech-stacks/:id', (req, res) => {
+  const t = setupTenant(req);
+  const repo = scoped({ tenantId: t.id });
+  const ts = repo.get('techStack', req.params.id);
+  if (!ts) throw new HttpError(404, 'AI tool not found');
+  for (const p of repo.list('project', (x) => (x.techStackIds || []).includes(ts.id))) db.update('project', p.id, { techStackIds: without(p.techStackIds, ts.id) });
+  db.remove('techStack', ts.id);
+  deleted(req, t, 'techStack', ts);
+  res.status(204).end();
+});
+
+org.delete('/tenants/:tenantId/users/:id', (req, res) => {
+  const t = setupTenant(req);
+  const repo = scoped({ tenantId: t.id });
+  const u = repo.get('user', req.params.id);
+  if (!u) throw new HttpError(404, 'User not found');
+  if (u.id === req.user.id) throw new HttpError(400, 'You cannot delete yourself');
+  if (u.role === 'enterprise_admin' && !isTenantAdmin(req.user)) throw new HttpError(403, 'Only Platform or Enterprise Admins can delete an Enterprise Admin');
+  for (const c of repo.list('community', (x) => (x.memberIds || []).includes(u.id))) db.update('community', c.id, { memberIds: without(c.memberIds, u.id) });
+  db.remove('user', u.id);
+  deleted(req, t, 'user', u);
+  res.status(204).end();
+});
+
+org.delete('/tenants/:tenantId/projects/:id', (req, res) => {
+  const t = tenantGuard(req, req.params.tenantId);
+  if (!isTenantAdmin(req.user)) throw new HttpError(403, 'Only Platform or Enterprise Admins can delete a project');
+  const repo = scoped({ tenantId: t.id });
+  const p = repo.get('project', req.params.id);
+  if (!p) throw new HttpError(404, 'Project not found');
+  for (const coll of COLLECTIONS.filter((c) => !['tenant', 'user', 'project'].includes(c))) {
+    for (const r of repo.list(coll, (x) => x.projectId === p.id)) db.remove(coll, r.id);
+  }
+  for (const u of repo.list('user', (x) => (x.projectIds || []).includes(p.id))) db.update('user', u.id, { projectIds: without(u.projectIds, p.id) });
+  if (t.sso?.defaultProjectIds?.includes(p.id)) db.update('tenant', t.id, { sso: { ...t.sso, defaultProjectIds: without(t.sso.defaultProjectIds, p.id) } });
+  db.remove('project', p.id);
+  deleted(req, t, 'project', p);
+  res.status(204).end();
+});
+
+org.delete('/projects/:projectId/communities/:id', requireAccess('setup', 'manage'), (req, res) => {
+  if (!req.ctx.repo.remove('community', req.params.id)) throw new HttpError(404, 'Community not found');
+  res.status(204).end();
+});
+
 org.put('/tenants/:tenantId/fields/:kind', (req, res) => {
   const t = tenantAdminOnly(req);
   const { kind } = req.params;
@@ -258,8 +360,8 @@ org.get('/projects/:projectId', (req, res) => {
     project,
     tenant: (({ apiKey, ...t }) => t)(db.get('tenant', project.tenantId)),
     phases: repo.list('phase').sort((a, b) => a.number - b.number),
-    visibleModules: Object.keys(MODULES).filter((m) => canView(project.tenantId, role, m, phase)),
-    access: accessFor(project.tenantId, role, phase),
+    visibleModules: Object.keys(MODULES).filter((m) => canView(project.tenantId, req.ctx.permRole, m, phase)),
+    access: accessFor(project.tenantId, req.ctx.permRole, phase),
     roleLabels: Object.fromEntries(ROLE_KEYS.map((r) => [r, roleLabel(project.tenantId, r)])),
     permissions,
   });

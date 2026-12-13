@@ -55,9 +55,10 @@ export function FieldsManager({ tenantId, kind, title, defs = [], onClose, onSav
 // ---------- roles & permissions ----------
 const LEVEL_LABELS = { none: 'No access', view: 'View only', contribute: 'View + add', manage: 'Full (add, edit, approve)' };
 
-function RoleEditor({ tenantId, role, config, onSaved }) {
+function RoleEditor({ tenantId, role, base, config, onSaved }) {
   const { meta, notify } = useApp();
-  const standard = meta.defaultRoles[role].label;
+  const custom = base !== role;
+  const standard = meta.defaultRoles[base].label;
   const [label, setLabel] = useState(config.label || '');
   const [modules, setModules] = useState(config.modules || {});
   const [err, setErr] = useState(null);
@@ -71,19 +72,19 @@ function RoleEditor({ tenantId, role, config, onSaved }) {
   };
   return (
     <div className="space-y-4">
-      <Field label="Role name shown in this enterprise"><Input value={label} placeholder={standard} onChange={(e) => setLabel(e.target.value)} /></Field>
+      <Field label="Role name shown in this enterprise"><Input value={label} placeholder={custom ? config.label : standard} onChange={(e) => setLabel(e.target.value)} /></Field>
       <div className="grid sm:grid-cols-2 gap-3">
         {Object.entries(meta.modules).map(([key, m]) => (
           <Field key={key} label={m.label}>
             <Select value={modules[key] || 'default'} onChange={(e) => setModules({ ...modules, [key]: e.target.value })}
-              options={[{ value: 'default', label: `Standard (${m.view.includes(role) ? 'has access' : 'no access'})` },
+              options={[{ value: 'default', label: custom ? `Same as ${standard}` : `Standard (${m.view.includes(base) ? 'has access' : 'no access'})` },
                 ...Object.entries(LEVEL_LABELS).filter(([l]) => !(key === 'dashboard' && l === 'none')).map(([value, text]) => ({ value, label: text }))]} />
           </Field>
         ))}
       </div>
       <ErrorBox error={err} />
       <div className="flex justify-end gap-2">
-        <Button variant="secondary" onClick={() => save({})}>Reset to standard</Button>
+        <Button variant="secondary" onClick={() => save({})}>{custom ? `Reset to ${standard} permissions` : 'Reset to standard'}</Button>
         <Button onClick={() => save({ label, modules })}>Save role</Button>
       </div>
     </div>
@@ -92,19 +93,77 @@ function RoleEditor({ tenantId, role, config, onSaved }) {
 
 export function RolesPanel({ tenantId, data, onSaved }) {
   const { meta } = useApp();
-  const [role, setRole] = useState(data.configurableRoles[0]);
+  const { notify } = useApp();
+  const [picked, setRole] = useState(data.configurableRoles[0]);
+  const role = data.configurableRoles.includes(picked) ? picked : data.configurableRoles[0];
   const config = data.roleConfig[role] || {};
+  const base = data.customRoles[role]?.basedOn || role;
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState({ label: '', basedOn: 'end_user' });
+  const [err, setErr] = useState(null);
+  const create = async (e) => {
+    e.preventDefault(); setErr(null);
+    try {
+      const r = await api(`/tenants/${tenantId}/roles`, { method: 'POST', body: form });
+      notify('Role created - now set its permissions');
+      setAdding(false); setForm({ label: '', basedOn: 'end_user' }); setRole(r.key); onSaved();
+    } catch (x) { setErr(x); }
+  };
+  const remove = async () => {
+    try { await api(`/tenants/${tenantId}/roles/${role}`, { method: 'DELETE' }); notify('Role deleted'); onSaved(); } catch (x) { notify(x.message, 'error'); }
+  };
   return (
-    <Card title="Roles & permissions" subtitle="Changes apply to this enterprise only. Platform Admin and Enterprise Admin always keep full access.">
+    <Card title="Roles & permissions" subtitle="Changes apply to this enterprise only. Platform Admin and Enterprise Admin always keep full access."
+      actions={<Button size="sm" icon={Plus} onClick={() => setAdding(true)}>New role</Button>}>
       <div className="flex flex-wrap gap-2 mb-4">
         {data.configurableRoles.map((r) => (
           <Button key={r} size="sm" variant={r === role ? undefined : 'secondary'} onClick={() => setRole(r)}>
-            {data.roleConfig[r]?.label || meta.defaultRoles[r].label}{data.roleConfig[r] ? ' •' : ''}
+            {data.roleConfig[r]?.label || meta.defaultRoles[r]?.label}{data.roleConfig[r] && !data.customRoles[r] ? ' •' : ''}
           </Button>
         ))}
       </div>
-      <RoleEditor key={`${tenantId}:${role}:${JSON.stringify(config)}`} tenantId={tenantId} role={role} config={config} onSaved={onSaved} />
+      <RoleEditor key={`${tenantId}:${role}:${JSON.stringify(config)}`} tenantId={tenantId} role={role} base={base} config={config} onSaved={onSaved} />
+      {base !== role && (
+        <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+          <p className="text-xs text-slate-500">Deleting this role moves its users back to {meta.defaultRoles[base].label}.</p>
+          <Button size="sm" variant="ghost" icon={Trash2} onClick={remove}>Delete role</Button>
+        </div>
+      )}
+      <Modal open={adding} onClose={() => setAdding(false)} title="New role">
+        <form className="space-y-3" onSubmit={create}>
+          <Field label="Role name *"><Input required value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder="e.g. Department Head" /></Field>
+          <Field label="Start from" hint="The new role behaves like this one until you change its permissions">
+            <Select value={form.basedOn} onChange={(e) => setForm({ ...form, basedOn: e.target.value })} options={data.configurableRoles.filter((r) => !data.customRoles[r]).map((r) => ({ value: r, label: meta.defaultRoles[r].label }))} />
+          </Field>
+          <ErrorBox error={err} />
+          <div className="flex justify-end"><Button type="submit">Create role</Button></div>
+        </form>
+      </Modal>
     </Card>
+  );
+}
+
+// ---------- delete confirmation ----------
+export function ConfirmDelete({ target, onClose, onDone }) {
+  const [typed, setTyped] = useState('');
+  const [err, setErr] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setErr(null); setBusy(true);
+    try { await api(target.url, { method: 'DELETE' }); await onDone(); } catch (e) { setErr(e); setBusy(false); }
+  };
+  return (
+    <Modal open onClose={onClose} title={`Delete ${target.name}?`}>
+      <div className="space-y-3">
+        <p className="text-sm text-slate-600">{target.message}</p>
+        {target.typeName && <Field label={`Type "${target.name}" to confirm`}><Input value={typed} onChange={(e) => setTyped(e.target.value)} /></Field>}
+        <ErrorBox error={err} />
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button icon={Trash2} disabled={busy || (target.typeName && typed !== target.name)} onClick={run}>Delete</Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

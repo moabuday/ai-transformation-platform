@@ -24,8 +24,8 @@ timeline.get('/projects/:projectId/timeline', (req, res) => {
     tasks: decorated.sort((a, b) => a.startDate.localeCompare(b.startDate)),
     changes: repo.list('timelineChange').sort((a, b) => b.changedAt.localeCompare(a.changedAt)).slice(0, 25),
     validation: validatePhases(phases),
-    canEdit: can(req.ctx.tenantId, role, 'timeline', 'manage'),
-    canManageGates: can(req.ctx.tenantId, role, 'timeline', 'manage', GATE_ROLES),
+    canEdit: can(req.ctx.tenantId, req.ctx.permRole, 'timeline', 'manage'),
+    canManageGates: can(req.ctx.tenantId, req.ctx.permRole, 'timeline', 'manage', GATE_ROLES),
     stats: {
       total: decorated.length,
       done: decorated.filter((t) => t.status === 'Done').length,

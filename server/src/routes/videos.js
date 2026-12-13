@@ -36,8 +36,8 @@ const STATUSES = ['Uploaded', 'Analysis Requested', 'Analyzed', 'Recommendations
 
 function guard(req, write = false) {
   const { role, phase } = req.ctx;
-  if (!canView(req.ctx.tenantId, role, 'videos', phase)) throw new HttpError(403, 'Workflow videos are not available for your role in this phase');
-  if (write && !can(req.ctx.tenantId, role, 'videos', 'contribute')) throw new HttpError(403, 'Your role cannot upload videos');
+  if (!canView(req.ctx.tenantId, req.ctx.permRole, 'videos', phase)) throw new HttpError(403, 'Workflow videos are not available for your role in this phase');
+  if (write && !can(req.ctx.tenantId, req.ctx.permRole, 'videos', 'contribute')) throw new HttpError(403, 'Your role cannot upload videos');
 }
 function pick(body) {
   const out = {};

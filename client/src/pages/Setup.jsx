@@ -4,7 +4,7 @@ import { api, fmt } from '../api.js';
 import { useApp, useApi } from '../context/AppContext.jsx';
 import { Card, Table, Button, Modal, Field, Input, Select, Textarea, Badge, Loading, ErrorBox, PageHeader, Tabs } from '../components/ui.jsx';
 import { SsoPanel, PlatformAdminsPanel, EnterprisesPanel } from '../components/AdminPanels.jsx';
-import { FieldsManager, RolesPanel, CustomBaselines, customInputs, splitCustom, customColumns } from '../components/SetupExtras.jsx';
+import { FieldsManager, ConfirmDelete, RolesPanel, CustomBaselines, customInputs, splitCustom, customColumns } from '../components/SetupExtras.jsx';
 
 function QuickForm({ fields, onSubmit, submitLabel = 'Create' }) {
   const [v, setV] = useState(() => Object.fromEntries(fields.map((f) => [f.key, f.default ?? (f.multi ? [] : '')])));
@@ -40,6 +40,7 @@ export default function Setup() {
   const [modal, setModal] = useState(null);
   const [edit, setEdit] = useState(null); // { kind, row }
   const [fieldsFor, setFieldsFor] = useState(null); // { kind, title }
+  const [del, setDel] = useState(null); // { url, name, message, typeName, kind }
   const canSetup = !!access.setup?.manage;
   const isPlatformAdmin = user.role === 'platform_admin';
   const canComm = !!access.setup?.contribute;
@@ -61,8 +62,8 @@ export default function Setup() {
     notify('User updated'); setEditUser(null); reload(); refresh();
   };
   const post = (kind) => async (v) => { await api(`/tenants/${tenantId}/${kind}`, { method: 'POST', body: splitCustom(v) }); done('Created'); };
-  const roleOpts = (data.assignableRoles || []).map((k) => ({ value: k, label: meta.roles[k].label }));
-  const editRoleOpts = (u) => (roleOpts.some((o) => o.value === u.role) ? roleOpts : [{ value: u.role, label: meta.roles[u.role].label }, ...roleOpts]);
+  const roleOpts = data.roleOptions || [];
+  const editRoleOpts = (u) => (roleOpts.some((o) => o.value === u.roleRef) ? roleOpts : [{ value: u.roleRef, label: u.roleLabel }, ...roleOpts]);
 
   const canEditTenant = ['platform_admin', 'enterprise_admin'].includes(user.role);
   const FORMS = {
@@ -96,7 +97,33 @@ export default function Setup() {
     await api(url, { method: 'PATCH', body: splitCustom(v) });
     notify('Saved'); setEdit(null); reload(); comms.reload(); refresh(); reloadMe();
   };
-  const editColumn = (kind, allowed = canSetup) => ({ key: 'edit', label: '', render: (r) => allowed && <div className="flex justify-end"><Button size="sm" variant="ghost" onClick={() => setEdit({ kind, row: r })}>Edit</Button></div> });
+  const DELETES = {
+    units: (r) => ({ url: `/tenants/${tenantId}/business-units/${r.id}`, message: 'Its users and communities stay, without a business unit.' }),
+    stack: (r) => ({ url: `/tenants/${tenantId}/tech-stacks/${r.id}`, message: 'It is removed from every project that uses it.' }),
+    projects: (r) => ({ url: `/tenants/${tenantId}/projects/${r.id}`, typeName: true, message: 'This permanently deletes the project and everything in it: phases, tasks, assessments, KPIs, videos and reports. It cannot be undone.' }),
+    communities: (r) => ({ url: `/projects/${projectId}/communities/${r.id}`, message: 'Its members stay as users.' }),
+    users: (r) => ({ url: `/tenants/${tenantId}/users/${r.id}`, message: `${r.email} will no longer be able to access this enterprise.` }),
+  };
+  const askDelete = (kind, row) => setDel({ kind, name: row.name, ...DELETES[kind](row) });
+  const afterDelete = async () => {
+    const { kind } = del;
+    setDel(null); notify('Deleted');
+    await reloadMe(); reload();
+    // Deleting a project may remove the one being viewed; reloadMe already moves to another.
+    if (kind !== 'projects') { comms.reload(); refresh(); }
+  };
+  const editColumn = (kind, allowed = canSetup) => ({ key: 'edit', label: '', render: (r) => allowed && (
+    <div className="flex justify-end gap-1">
+      <Button size="sm" variant="ghost" onClick={() => setEdit({ kind, row: r })}>Edit</Button>
+      {(kind === 'projects' ? data.canDeleteProjects : canSetup) && <Button size="sm" variant="ghost" onClick={() => askDelete(kind, r)}>Delete</Button>}
+    </div>
+  ) });
+  const userColumn = { key: 'act', label: '', render: (r) => canSetup && (r.role !== 'enterprise_admin' || data.canManageSettings) && (
+    <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+      <Button size="sm" variant="ghost" onClick={() => setEditUser(r)}>Edit</Button>
+      {r.id !== user.id && <Button size="sm" variant="ghost" onClick={() => askDelete('users', r)}>Delete</Button>}
+    </div>
+  ) };
   const fieldsButton = (kind, title) => data.canManageSettings && <Button size="sm" variant="secondary" onClick={() => setFieldsFor({ kind, title })}>Custom fields</Button>;
   const editDef = edit && EDITS[edit.kind](edit.row);
 
@@ -153,7 +180,7 @@ export default function Setup() {
         { key: 'name', label: 'Name', render: (r) => <span className="font-medium">{r.name}</span> }, { key: 'email', label: 'Email', render: (r) => <span>{r.email}{r.ssoProvider && <Badge tone="blue" className="ml-1.5">SSO</Badge>}</span> }, { key: 'roleLabel', label: 'Role', render: (r) => <Badge tone={r.role === 'enterprise_admin' ? 'violet' : r.allProjects ? 'indigo' : 'slate'}>{r.roleLabel}</Badge> },
         { key: 'title', label: 'Title' }, { key: 'buId', label: 'BU', render: (r) => data.businessUnits.find((b) => b.id === r.buId)?.name || '–' },
         { key: 'projects', label: 'Projects', render: (r) => (r.allProjects ? 'All' : (r.projectIds || []).map((id) => data.projects.find((p) => p.id === id)?.name).filter(Boolean).join(', ')) },
-        ...customColumns(defs.user),
+        ...customColumns(defs.user), userColumn,
       ]} /></Card>}
 
       {tab === 'projects' && <Card title="Projects (isolated workspaces)" actions={fieldsButton('project', 'Projects')}><Table rows={data.projects} columns={[
@@ -185,12 +212,13 @@ export default function Setup() {
       <Modal open={!!edit} onClose={() => setEdit(null)} title={`Edit ${edit?.row.name || ''}`} wide>
         {edit && <QuickForm key={edit.row.id} submitLabel="Save" fields={editDef.fields} onSubmit={saveEdit(editDef.url)} />}
       </Modal>
+      {del && <ConfirmDelete key={del.url} target={del} onClose={() => setDel(null)} onDone={afterDelete} />}
       {fieldsFor && <FieldsManager tenantId={tenantId} kind={fieldsFor.kind} title={fieldsFor.title} defs={defs[fieldsFor.kind]} onClose={() => setFieldsFor(null)} onSaved={() => { notify('Fields saved'); setFieldsFor(null); reload(); }} />}
       <Modal open={!!editUser} onClose={() => setEditUser(null)} title={`Edit ${editUser?.name}`} wide>
         {editUser && <QuickForm key={editUser.id} submitLabel="Save" onSubmit={saveUser} fields={[
           { key: 'name', label: 'Full name', required: true, default: editUser.name },
           { key: 'title', label: 'Job title', default: editUser.title || '' },
-          { key: 'role', label: 'Role', options: editRoleOpts(editUser), required: true, default: editUser.role },
+          { key: 'role', label: 'Role', options: editRoleOpts(editUser), required: true, default: editUser.roleRef },
           { key: 'buId', label: 'Business unit', options: buOpts, default: editUser.buId || '' },
           { key: 'disabled', label: 'Access', options: [{ value: 'no', label: 'Enabled' }, { value: 'yes', label: 'Disabled' }], required: true, default: editUser.disabled ? 'yes' : 'no' },
           { key: 'projectIds', label: 'Projects (non-leadership roles)', multi: true, wide: true, default: editUser.projectIds || [], options: data.projects.map((p) => ({ value: p.id, label: p.name })) },

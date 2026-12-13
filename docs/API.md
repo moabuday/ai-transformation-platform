@@ -16,6 +16,9 @@ Base: `/api`. User calls send `x-user-id` (MVP; swap for `Authorization: Bearer 
 |---|---|---|
 | GET/POST | `/tenants` | POST: platform admin (onboard enterprise, generates API key; optional `adminEmail` → Enterprise Admin, `leadEmail` → Transformation Lead) |
 | PATCH | `/tenants/:tenantId` | Platform/Enterprise Admin: `{name, industry, region}` |
+| PATCH/DELETE | `/tenants/:tenantId/business-units/:id`, `/tech-stacks/:id`, `/projects/:id`, `/users/:id` | setup roles; deleting a project requires Platform/Enterprise Admin |
+| POST/PUT/DELETE | `/tenants/:tenantId/roles[/:role]` | Platform/Enterprise Admin: create, change permissions, delete custom roles |
+| PUT | `/tenants/:tenantId/fields/:kind` | Platform/Enterprise Admin: custom fields |
 | PATCH | `/tenants/:tenantId/users/:userId` | setup roles; only Platform/Enterprise Admins can grant or change `enterprise_admin` |
 | PUT | `/tenants/:tenantId/sso` | Platform/Enterprise Admin: `{enabled, provider: "microsoft"/"google", domains[], entraTenantId, autoProvision, defaultRole, defaultProjectIds[], enforce}` |
 | GET/POST/PATCH | `/platform/admins[/:userId]` | Platform Admin only: list / add / enable-disable platform admins |

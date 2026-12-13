@@ -15,7 +15,7 @@ const countBy = (arr, key) => arr.reduce((m, x) => ((m[x[key] || 'Unknown'] = (m
 analytics.get('/projects/:projectId/dashboard', (req, res) => {
   const { repo, project, role, phase, user } = req.ctx;
   const full = isFullVisibility(role);
-  const can = (m) => canView(project.tenantId, role, m, phase);
+  const can = (m) => canView(project.tenantId, req.ctx.permRole, m, phase);
   const t0 = today();
   const out = { generatedAt: new Date().toISOString(), phase, role, sections: [] };
   const users = projectUsers(project);

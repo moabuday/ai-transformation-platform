@@ -4,7 +4,7 @@
 import { db, scoped, USE_FIRESTORE } from '../db/store.js';
 import { verifyIdToken, resolveUser } from '../services/auth.js';
 import { ROLES, isFullVisibility, withEnterpriseAdmin } from '../config/roles.js';
-import { levelFor, canView, can, LEVELS } from '../services/access.js';
+import { levelFor, canView, can, userRole, LEVELS } from '../services/access.js';
 import { ENTITIES } from '../config/entities.js';
 
 export class HttpError extends Error {
@@ -59,6 +59,7 @@ export function projectParam(req, _res, next, projectId) {
   req.ctx = {
     user: req.user,
     role: req.user.role,
+    permRole: userRole(req.user),
     tenantId: project.tenantId,
     projectId: project.id,
     project,
@@ -74,10 +75,11 @@ export function entityPermissions(entityKey, ctx) {
   if (!e) return { view: false, create: false, edit: false, approve: false };
   const role = ctx.role;
   const full = isFullVisibility(role);
-  const moduleVisible = canView(ctx.tenantId, role, e.module, ctx.phase);
+  const permRole = ctx.permRole || role;
+  const moduleVisible = canView(ctx.tenantId, permRole, e.module, ctx.phase);
   const inPhase = e.phases.includes(ctx.phase);
   // An enterprise override replaces the built-in rules for this role and module.
-  const level = levelFor(ctx.tenantId, role, e.module);
+  const level = levelFor(ctx.tenantId, permRole, e.module);
   if (level !== 'default') {
     const at = (l) => LEVELS.indexOf(level) >= LEVELS.indexOf(l);
     return { view: at('view'), create: at('contribute'), edit: at('manage'), approve: at('manage') && !!e.approve, ownOnly: !at('manage') && (e.ownOnlyRoles || []).includes(role), inPhase };
@@ -97,7 +99,7 @@ export function entityPermissions(entityKey, ctx) {
 
 export function requireModule(moduleKey) {
   return (req, _res, next) => {
-    if (!canView(req.ctx.tenantId, req.ctx.role, moduleKey, req.ctx.phase)) return next(new HttpError(403, `Module "${moduleKey}" is not available for your role in the current phase`));
+    if (!canView(req.ctx.tenantId, req.ctx.permRole, moduleKey, req.ctx.phase)) return next(new HttpError(403, `Module "${moduleKey}" is not available for your role in the current phase`));
     next();
   };
 }
@@ -115,7 +117,7 @@ export function requireRoles(...given) {
 export function requireAccess(moduleKey, action, defaultRoles) {
   const fallback = defaultRoles && withEnterpriseAdmin(defaultRoles);
   return (req, _res, next) => {
-    if (!can(req.ctx.tenantId, req.ctx.role, moduleKey, action, fallback)) return next(new HttpError(403, 'Your role does not have permission for this action'));
+    if (!can(req.ctx.tenantId, req.ctx.permRole, moduleKey, action, fallback)) return next(new HttpError(403, 'Your role does not have permission for this action'));
     next();
   };
 }

@@ -20,21 +20,32 @@ const DEFAULT_ROLES = {
   integrations: { manage: LEAD },
 };
 
-const roleConfig = (tenantId, role) => (CONFIGURABLE_ROLES.includes(role) && tenantId ? db.get('tenant', tenantId)?.roleConfig?.[role] : null);
+const tenantOf = (tenantId) => (tenantId ? db.get('tenant', tenantId) : null);
+/** A "role ref" is a built-in role key or the key of a role the enterprise created. */
+export const baseRole = (tenantId, ref) => tenantOf(tenantId)?.customRoles?.[ref]?.basedOn || ref;
+/** The role ref that decides a user's permissions. */
+export const userRole = (u) => (u.customRole && tenantOf(u.tenantId)?.customRoles?.[u.customRole] ? u.customRole : u.role);
+
+function roleConfig(tenantId, ref) {
+  const base = baseRole(tenantId, ref);
+  if (!CONFIGURABLE_ROLES.includes(base)) return null;
+  const all = tenantOf(tenantId)?.roleConfig;
+  return { label: all?.[ref]?.label, modules: { ...all?.[base]?.modules, ...all?.[ref]?.modules } };
+}
 
 export const levelFor = (tenantId, role, moduleKey) => roleConfig(tenantId, role)?.modules?.[moduleKey] || 'default';
 export const roleLabel = (tenantId, role) => roleConfig(tenantId, role)?.label || ROLES[role]?.label || role;
 
 export function canView(tenantId, role, moduleKey, phase) {
   const level = levelFor(tenantId, role, moduleKey);
-  if (level === 'default') return canViewModule(role, moduleKey, phase);
+  if (level === 'default') return canViewModule(baseRole(tenantId, role), moduleKey, phase);
   return level !== 'none';
 }
 
 /** action: 'contribute' (add records) or 'manage' (change them). */
 export function can(tenantId, role, moduleKey, action, defaultRoles = DEFAULT_ROLES[moduleKey]?.[action] || []) {
   const level = levelFor(tenantId, role, moduleKey);
-  if (level === 'default') return defaultRoles.includes(role);
+  if (level === 'default') return defaultRoles.includes(baseRole(tenantId, role));
   return LEVELS.indexOf(level) >= LEVELS.indexOf(action);
 }
 
