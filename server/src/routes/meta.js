@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { roleLabel } from '../services/access.js';
 import { db } from '../db/store.js';
 import { ROLES, PHASES, MODULES } from '../config/roles.js';
 import { ENTITIES, AI_MODELS, AGENT_PLATFORMS } from '../config/entities.js';
@@ -44,7 +45,7 @@ meta.get('/me', (req, res) => {
   const tenants = ROLES[u.role].crossTenant ? db.all('tenant') : db.where('tenant', (t) => t.id === u.tenantId);
   const projects = db.where('project', (p) => tenants.some((t) => t.id === p.tenantId) && canAccessProject(u, p));
   res.json({
-    user: { ...u, roleLabel: ROLES[u.role].label, fullVisibility: !!ROLES[u.role].fullVisibility, crossTenant: !!ROLES[u.role].crossTenant },
+    user: { ...u, roleLabel: roleLabel(u.tenantId, u.role), fullVisibility: !!ROLES[u.role].fullVisibility, crossTenant: !!ROLES[u.role].crossTenant },
     tenants: tenants.map(({ apiKey, ...t }) => t),
     projects: projects.map((p) => ({ id: p.id, tenantId: p.tenantId, name: p.name, currentPhase: p.currentPhase, status: p.status })),
   });

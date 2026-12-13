@@ -5,7 +5,6 @@ import { api, fmt } from '../api.js';
 import { useApp, useApi } from '../context/AppContext.jsx';
 import { Card, Table, Button, Modal, Field, Input, Select, Badge, Loading, ErrorBox, Empty } from './ui.jsx';
 
-const MANAGERS = ['platform_admin', 'enterprise_admin', 'transformation_lead'];
 
 function ConnectorForm({ providers, initial, onDone }) {
   const { projectId, lookups, notify } = useApp();
@@ -78,8 +77,8 @@ const statusBadge = (c) => {
 };
 
 export function AiConnectorsPanel({ onSynced }) {
-  const { projectId, role, lookups, notify } = useApp();
-  const can = MANAGERS.includes(role);
+  const { projectId, access, lookups, notify } = useApp();
+  const can = !!access.usage?.manage;
   const { data, error, loading, reload } = useApi(can ? `/projects/${projectId}/ai-connectors` : null, { skip: !can });
   const [modal, setModal] = useState(null); // 'new' | connector
   const [busy, setBusy] = useState(null);

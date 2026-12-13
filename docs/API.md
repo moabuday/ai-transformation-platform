@@ -15,6 +15,7 @@ Base: `/api`. User calls send `x-user-id` (MVP; swap for `Authorization: Bearer 
 | Method | Path | Roles |
 |---|---|---|
 | GET/POST | `/tenants` | POST: platform admin (onboard enterprise, generates API key; optional `adminEmail` → Enterprise Admin, `leadEmail` → Transformation Lead) |
+| PATCH | `/tenants/:tenantId` | Platform/Enterprise Admin: `{name, industry, region}` |
 | PATCH | `/tenants/:tenantId/users/:userId` | setup roles; only Platform/Enterprise Admins can grant or change `enterprise_admin` |
 | PUT | `/tenants/:tenantId/sso` | Platform/Enterprise Admin: `{enabled, provider: "microsoft"/"google", domains[], entraTenantId, autoProvision, defaultRole, defaultProjectIds[], enforce}` |
 | GET/POST/PATCH | `/platform/admins[/:userId]` | Platform Admin only: list / add / enable-disable platform admins |

@@ -58,6 +58,28 @@ export default function Roi() {
         </div>
       </Card>
 
+      {r.custom?.items.length > 0 && (
+        <Card title="Custom baselines" subtitle={r.custom.monthlyValue ? `Additional value ${fmt.money(r.custom.monthlyValue)} per month (not included in the totals above)` : 'Your own metrics for this project'}>
+          <div className="overflow-x-auto -mx-5">
+            <table className="w-full text-sm">
+              <thead><tr className="text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-100">
+                <th className="text-left px-5 py-2 font-medium">Metric</th><th className="text-right px-5 font-medium">Where they were</th><th className="text-right px-5 font-medium">Where they are now</th><th className="text-right px-5 font-medium">Change</th><th className="text-right px-5 font-medium">Target</th><th className="text-right px-5 font-medium">Value / month</th>
+              </tr></thead>
+              <tbody>{r.custom.items.map((m) => (
+                <tr key={m.id} className="border-b border-slate-50 last:border-0">
+                  <td className="px-5 py-2.5 text-slate-700">{m.label}{m.unit ? ` (${m.unit})` : ''}{m.kpiName && <span className="text-xs text-slate-400"> · KPI: {m.kpiName}</span>}</td>
+                  <td className="px-5 text-right tabular text-slate-500">{fmt.num(m.baseline, 1)}</td>
+                  <td className="px-5 text-right tabular font-semibold">{m.current == null ? '–' : fmt.num(m.current, 1)}</td>
+                  <td className="px-5 text-right">{m.current == null ? '–' : <Delta from={m.baseline} to={m.current} goodWhen={m.direction} format={(x) => fmt.num(x, 1)} />}</td>
+                  <td className="px-5 text-right tabular text-slate-600">{m.target == null ? '–' : fmt.num(m.target, 1)}{m.progress != null && <span className="text-xs text-slate-400"> · {fmt.pct(m.progress)}</span>}</td>
+                  <td className="px-5 text-right tabular">{m.valuePerUnit ? fmt.money(m.monthlyValue) : '–'}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
       <div className="grid lg:grid-cols-2 gap-5">
         <Card title="Net value per month" subtitle="Realized value minus AI license & consumption spend">
           <ChartBox height={240}>

@@ -124,11 +124,11 @@ function VideoCard({ v, statuses, canEdit, onSaved }) {
 }
 
 export default function Videos() {
-  const { projectId, meta, role, lookups } = useApp();
+  const { projectId, meta, access, lookups } = useApp();
   const { data, error, loading, reload } = useApi(`/projects/${projectId}/videos`);
   const [open, setOpen] = useState(false);
   const [bu, setBu] = useState('');
-  const canEdit = meta.modules.videos.edit.includes(role);
+  const canEdit = !!access.videos?.contribute;
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox error={error} />;
   const rows = data.rows.filter((v) => !bu || v.buId === bu);

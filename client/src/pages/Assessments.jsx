@@ -6,7 +6,6 @@ import { useApp, useApi } from '../context/AppContext.jsx';
 import { Card, Button, Modal, Field, Input, Select, Textarea, Badge, Loading, ErrorBox, PageHeader, Tabs, Table, Progress, Empty, cx } from '../components/ui.jsx';
 import { ChartBox, SERIES, tooltip, legend, axisProps, barRadius } from '../components/charts.jsx';
 
-const BUILDER = ['platform_admin', 'enterprise_admin', 'transformation_lead', 'change_manager'];
 const SCALE = ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'];
 
 function TakeAssessment({ asg, onDone }) {
@@ -114,7 +113,7 @@ function Results() {
 }
 
 function Assignments({ templates }) {
-  const { projectId, lookups, meta, notify, role } = useApp();
+  const { access, projectId, lookups, meta, notify, role } = useApp();
   const { data, loading, reload } = useApi(`/projects/${projectId}/assessment-assignments`);
   const [open, setOpen] = useState(false);
   const blank = { templateIds: [], title: '', dueDate: '', isBaseline: false, targets: { userIds: [], roles: [], buIds: [], communityIds: [] } };
@@ -138,7 +137,7 @@ function Assignments({ templates }) {
     </Field>
   );
   return (
-    <Card title="Assignments & completion" actions={BUILDER.includes(role) && <Button size="sm" icon={Plus} onClick={() => setOpen(true)}>Assign assessment</Button>}>
+    <Card title="Assignments & completion" actions={!!access.assessments?.manage && <Button size="sm" icon={Plus} onClick={() => setOpen(true)}>Assign assessment</Button>}>
       <Table rows={data} columns={[
         { key: 'title', label: 'Assignment', render: (r) => <div><div className="font-medium">{r.title}</div><div className="text-xs text-slate-500">{r.templateName}</div></div> },
         { key: 'targets', label: 'Targets', render: (r) => <div className="text-xs text-slate-600">{[r.targets.roles.length && `${r.targets.roles.length} roles`, r.targets.buIds.length && `${r.targets.buIds.length} BUs`, r.targets.communityIds.length && `${r.targets.communityIds.length} communities`, r.targets.userIds.length && `${r.targets.userIds.length} users`].filter(Boolean).join(' · ')}</div> },
@@ -231,13 +230,13 @@ function Builder({ templates, onSaved }) {
 }
 
 export default function Assessments() {
-  const { projectId, role, user, meta } = useApp();
+  const { access, projectId, role, user, meta } = useApp();
   const tpl = useApi(`/projects/${projectId}/assessment-templates`);
   const [tab, setTab] = useState('mine');
   const tabs = [{ key: 'mine', label: 'My assessments' }];
   if (user.fullVisibility) tabs.push({ key: 'results', label: 'Results' }, { key: 'assign', label: 'Assignments' });
   tabs.push({ key: 'library', label: 'Template library', count: tpl.data?.length });
-  if (BUILDER.includes(role)) tabs.push({ key: 'builder', label: 'Custom builder' });
+  if (!!access.assessments?.manage) tabs.push({ key: 'builder', label: 'Custom builder' });
   return (
     <div>
       <PageHeader title="Readiness assessments" subtitle={`7 dimensions · ${meta.stakeholderGroups.length} stakeholder-specific types · custom builder`} phases={[1, 5]} />

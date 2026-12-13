@@ -200,6 +200,7 @@ export default function Dashboard() {
               ['Manual effort (hrs/mo)', fmt.num(d.roi.baseline.effortHoursPerMonth), fmt.num(d.roi.current.effortHoursPerMonth)],
               ['Process spend / mo', fmt.moneyCompact(d.roi.baseline.spendPerMonth), fmt.moneyCompact(d.roi.current.processSpendPerMonth)],
               ['AI spend / mo', '–', fmt.moneyCompact(d.roi.current.aiSpend.total)],
+              ...(d.roi.custom?.items || []).map((m) => [m.unit ? `${m.label} (${m.unit})` : m.label, fmt.num(m.baseline, 1), m.current == null ? '–' : fmt.num(m.current, 1)]),
             ].map(([l, a, b]) => (
               <div key={l} className="flex items-center text-sm py-1.5 border-b border-slate-50 last:border-0">
                 <span className="flex-1 text-slate-600">{l}</span>

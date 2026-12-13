@@ -2,14 +2,13 @@ import { Router } from 'express';
 import { db, uid, nowIso } from '../db/store.js';
 import { isFullVisibility } from '../config/roles.js';
 import { DIMENSIONS, QUESTION_BANK, stakeholderGroupForRole } from '../config/assessments.js';
-import { HttpError, projectParam, requireRoles, actorOf } from '../middleware/context.js';
+import { HttpError, projectParam, requireAccess, actorOf } from '../middleware/context.js';
 import { emit } from '../services/events.js';
 import { projectUsers, resolveTargets, readiness, assessmentCompletion } from '../services/metrics.js';
 
 export const assessments = Router();
 assessments.param('projectId', projectParam);
 
-const BUILDER_ROLES = ['platform_admin', 'transformation_lead', 'change_manager'];
 const bankById = Object.fromEntries(QUESTION_BANK.map((q) => [q.id, q]));
 
 function templatesFor(ctx) {
@@ -28,7 +27,7 @@ assessments.get('/projects/:projectId/assessment-templates', (req, res) => {
 });
 
 /** Custom Assessment Builder: combine stakeholder types / dimensions / bank questions + custom questions. */
-assessments.post('/projects/:projectId/assessment-templates', requireRoles(...BUILDER_ROLES), (req, res) => {
+assessments.post('/projects/:projectId/assessment-templates', requireAccess('assessments', 'manage'), (req, res) => {
   const { name, description, dimensions = [], stakeholderGroups = [], questionIds = [], customQuestions = [], baseTemplateIds = [], tenantWide = false } = req.body;
   if (!name) throw new HttpError(400, 'name is required');
   const fromBase = templatesFor(req.ctx).filter((t) => baseTemplateIds.includes(t.id)).flatMap((t) => t.questionIds);
@@ -55,7 +54,7 @@ assessments.get('/projects/:projectId/assessment-assignments', (req, res) => {
  * Assign one or more templates to specific users, roles, BUs and/or communities.
  * Body: { templateIds: [...] } (or legacy { templateId }) - one assignment is created per template.
  */
-assessments.post('/projects/:projectId/assessment-assignments', requireRoles(...BUILDER_ROLES), (req, res) => {
+assessments.post('/projects/:projectId/assessment-assignments', requireAccess('assessments', 'manage'), (req, res) => {
   const { templateId, templateIds, title, dueDate, targets = {}, isBaseline = false } = req.body;
   const ids = [...new Set((Array.isArray(templateIds) && templateIds.length ? templateIds : [templateId]).filter(Boolean))];
   if (!ids.length) throw new HttpError(400, 'Select at least one assessment template');

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut as fbSignOut } from 'firebase/auth';
 import { api, setApiContext, waitSsoGate, isFederated } from '../api.js';
 import { auth } from '../firebase.js';
@@ -108,7 +108,7 @@ export function AppProvider({ children }) {
         setLive(true);
         if (last !== undefined && p.lastEventAt !== last) {
           setTick((t) => t + 1);
-          if (/phase\.advanced|project\.|community\.|workflowVideo|video\.|agentRequirement|designSpec|kpi\.created|task\.|user\./.test(p.lastEventType || '') && pidRef.current) loadBundle(pidRef.current).catch(() => {});
+          if (/phase\.advanced|project\.|community\.|workflowVideo|video\.|agentRequirement|designSpec|kpi\.created|task\.|user\.|tenant\./.test(p.lastEventType || '') && pidRef.current) loadBundle(pidRef.current).catch(() => {});
         }
         last = p.lastEventAt;
       } catch { setLive(false); }
@@ -120,8 +120,16 @@ export function AppProvider({ children }) {
     return () => { stop = true; clearInterval(h); document.removeEventListener('visibilitychange', onVis); };
   }, [me, loadBundle]);
 
+  // Enterprises can rename the built-in roles.
+  const roleLabels = bundle?.roleLabels;
+  const namedMeta = useMemo(() => meta && {
+    ...meta,
+    defaultRoles: meta.roles,
+    roles: Object.fromEntries(Object.entries(meta.roles).map(([k, r]) => [k, { ...r, label: roleLabels?.[k] || r.label }])),
+  }, [meta, roleLabels]);
+
   const value = {
-    meta, me, meError, authUser, live, waking, tick, toast, notify, lookups,
+    meta: namedMeta, access: bundle?.access || {}, me, meError, authUser, live, waking, tick, toast, notify, lookups,
     project: bundle?.project, tenant: bundle?.tenant, phases: bundle?.phases || [],
     visibleModules: bundle?.visibleModules || [], permissions: bundle?.permissions || {},
     user: me?.user, role: me?.user?.role, userId: me?.user?.id,

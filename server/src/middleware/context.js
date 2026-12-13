@@ -3,7 +3,8 @@
 // Local development can set DEV_AUTH=1 to use an `x-dev-email` header instead (never enabled in Cloud Functions).
 import { db, scoped, USE_FIRESTORE } from '../db/store.js';
 import { verifyIdToken, resolveUser } from '../services/auth.js';
-import { ROLES, isFullVisibility, canViewModule, withEnterpriseAdmin } from '../config/roles.js';
+import { ROLES, isFullVisibility, withEnterpriseAdmin } from '../config/roles.js';
+import { levelFor, canView, can, LEVELS } from '../services/access.js';
 import { ENTITIES } from '../config/entities.js';
 
 export class HttpError extends Error {
@@ -73,8 +74,14 @@ export function entityPermissions(entityKey, ctx) {
   if (!e) return { view: false, create: false, edit: false, approve: false };
   const role = ctx.role;
   const full = isFullVisibility(role);
-  const moduleVisible = canViewModule(role, e.module, ctx.phase);
+  const moduleVisible = canView(ctx.tenantId, role, e.module, ctx.phase);
   const inPhase = e.phases.includes(ctx.phase);
+  // An enterprise override replaces the built-in rules for this role and module.
+  const level = levelFor(ctx.tenantId, role, e.module);
+  if (level !== 'default') {
+    const at = (l) => LEVELS.indexOf(level) >= LEVELS.indexOf(l);
+    return { view: at('view'), create: at('contribute'), edit: at('manage'), approve: at('manage') && !!e.approve, ownOnly: !at('manage') && (e.ownOnlyRoles || []).includes(role), inPhase };
+  }
   const view = moduleVisible && e.view.includes(role);
   // Logging forms are phase-aware: non-full-visibility roles can only log during relevant phases.
   const phaseOk = full || inPhase;
@@ -90,7 +97,7 @@ export function entityPermissions(entityKey, ctx) {
 
 export function requireModule(moduleKey) {
   return (req, _res, next) => {
-    if (!canViewModule(req.ctx.role, moduleKey, req.ctx.phase)) return next(new HttpError(403, `Module "${moduleKey}" is not available for your role in the current phase`));
+    if (!canView(req.ctx.tenantId, req.ctx.role, moduleKey, req.ctx.phase)) return next(new HttpError(403, `Module "${moduleKey}" is not available for your role in the current phase`));
     next();
   };
 }
@@ -100,6 +107,15 @@ export function requireRoles(...given) {
   return (req, _res, next) => {
     const role = req.ctx?.role || req.user.role;
     if (!roles.includes(role)) return next(new HttpError(403, `Requires one of: ${roles.map((r) => ROLES[r].label).join(', ')}`));
+    next();
+  };
+}
+
+/** Like requireRoles, but honours the enterprise's permission overrides. */
+export function requireAccess(moduleKey, action, defaultRoles) {
+  const fallback = defaultRoles && withEnterpriseAdmin(defaultRoles);
+  return (req, _res, next) => {
+    if (!can(req.ctx.tenantId, req.ctx.role, moduleKey, action, fallback)) return next(new HttpError(403, 'Your role does not have permission for this action'));
     next();
   };
 }

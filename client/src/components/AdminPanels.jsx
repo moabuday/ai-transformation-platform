@@ -150,9 +150,9 @@ export function PlatformAdminsPanel() {
 
 /** All onboarded enterprises with their Enterprise Admins (Platform Admin only). */
 export function EnterprisesPanel() {
-  const { notify, reloadMe } = useApp();
+  const { notify, reloadMe, refresh } = useApp();
   const { data, error, loading, reload } = useApi('/tenants');
-  const [modal, setModal] = useState(null); // { kind: 'admin'|'project'|'tenant', tenant }
+  const [modal, setModal] = useState(null); // { kind: 'admin'|'project'|'tenant'|'edit', tenant }
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox error={error} />;
   const close = () => setModal(null);
@@ -164,14 +164,17 @@ export function EnterprisesPanel() {
         { key: 'admins', label: 'Enterprise admins', render: (r) => (r.admins?.length ? <div className="text-xs space-y-0.5">{r.admins.map((a) => <div key={a.id}>{a.name} <span className="text-slate-400">{a.email}</span> {a.disabled ? <Badge tone="red">disabled</Badge> : !a.active && <Badge tone="amber">invited</Badge>}</div>)}</div> : <span className="text-xs text-amber-700">None yet</span>) },
         { key: 'sso', label: 'SSO', render: (r) => (r.sso?.enabled ? <Badge tone="green">{r.sso.provider === 'microsoft' ? 'Entra ID' : 'Google'} · {r.sso.domains.join(', ')}</Badge> : <Badge>Off</Badge>) },
         { key: 'userCount', label: 'Users', right: true }, { key: 'projectCount', label: 'Projects', right: true },
-        { key: 'act', label: '', render: (r) => <div className="flex gap-1 justify-end"><Button size="sm" variant="secondary" onClick={() => setModal({ kind: 'admin', tenant: r })}>Add admin</Button><Button size="sm" variant="ghost" onClick={() => setModal({ kind: 'project', tenant: r })}>New project</Button></div> },
+        { key: 'act', label: '', render: (r) => <div className="flex gap-1 justify-end"><Button size="sm" variant="ghost" onClick={() => setModal({ kind: 'edit', tenant: r })}>Edit</Button><Button size="sm" variant="secondary" onClick={() => setModal({ kind: 'admin', tenant: r })}>Add admin</Button><Button size="sm" variant="ghost" onClick={() => setModal({ kind: 'project', tenant: r })}>New project</Button></div> },
       ]} />
-      <Modal open={!!modal} onClose={close} wide title={modal?.kind === 'tenant' ? 'Onboard a new enterprise' : modal?.kind === 'admin' ? `Add Enterprise Admin · ${modal.tenant.name}` : `Create project · ${modal?.tenant?.name}`}>
+      <Modal open={!!modal} onClose={close} wide title={modal?.kind === 'tenant' ? 'Onboard a new enterprise' : modal?.kind === 'edit' ? `Edit enterprise · ${modal.tenant.name}` : modal?.kind === 'admin' ? `Add Enterprise Admin · ${modal.tenant.name}` : `Create project · ${modal?.tenant?.name}`}>
         {modal?.kind === 'tenant' && <Form submitLabel="Onboard" fields={[
           { key: 'name', label: 'Enterprise name', required: true, wide: true }, { key: 'industry', label: 'Industry' }, { key: 'region', label: 'Region' },
           { key: 'adminName', label: 'Enterprise Admin name' }, { key: 'adminEmail', label: 'Enterprise Admin email', type: 'email', hint: 'Manages this enterprise\'s users, SSO and setup' },
           { key: 'leadName', label: 'AI Transformation Lead name (optional)' }, { key: 'leadEmail', label: 'Lead email (optional)', type: 'email' },
         ]} onSubmit={async (v) => { await api('/tenants', { method: 'POST', body: v }); notify(`${v.name} onboarded`); close(); reload(); reloadMe(); }} />}
+        {modal?.kind === 'edit' && <Form submitLabel="Save" fields={[
+          { key: 'name', label: 'Enterprise name', required: true, wide: true, default: modal.tenant.name }, { key: 'industry', label: 'Industry', default: modal.tenant.industry || '' }, { key: 'region', label: 'Region', default: modal.tenant.region || '' },
+        ]} onSubmit={async (v) => { await api(`/tenants/${modal.tenant.id}`, { method: 'PATCH', body: v }); notify('Enterprise updated'); close(); reload(); reloadMe(); refresh(); }} />}
         {modal?.kind === 'admin' && <Form submitLabel="Add Enterprise Admin" fields={[{ key: 'name', label: 'Full name', required: true }, { key: 'email', label: 'Work email', type: 'email', required: true }, { key: 'title', label: 'Job title', default: 'Enterprise Admin', wide: true }]}
           onSubmit={async (v) => { await api(`/tenants/${modal.tenant.id}/users`, { method: 'POST', body: { ...v, role: 'enterprise_admin' } }); notify(`${v.email} is now an Enterprise Admin of ${modal.tenant.name}`); close(); reload(); }} />}
         {modal?.kind === 'project' && <Form submitLabel="Create project" fields={[{ key: 'name', label: 'Project name', required: true, wide: true }, { key: 'startDate', label: 'Start date', type: 'date', required: true, default: new Date().toISOString().slice(0, 10) }]}

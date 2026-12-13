@@ -5,14 +5,13 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import { db, uid, nowIso, scoped } from '../db/store.js';
 import { ENTITIES } from '../config/entities.js';
-import { HttpError, projectParam, requireRoles, actorOf, entityPermissions } from '../middleware/context.js';
+import { HttpError, projectParam, requireAccess, actorOf, entityPermissions } from '../middleware/context.js';
 import { emit, EVENT_CATALOG, sign } from '../services/events.js';
 
 export const integrations = Router();
 integrations.param('projectId', projectParam);
-const INTEG_ROLES = ['platform_admin', 'enterprise_admin', 'transformation_lead'];
 
-integrations.get('/projects/:projectId/integrations', requireRoles(...INTEG_ROLES), (req, res) => {
+integrations.get('/projects/:projectId/integrations', requireAccess('integrations', 'manage'), (req, res) => {
   const { tenantId, projectId } = req.ctx;
   const tenant = db.get('tenant', tenantId);
   res.json({
@@ -25,28 +24,28 @@ integrations.get('/projects/:projectId/integrations', requireRoles(...INTEG_ROLE
   });
 });
 
-integrations.post('/projects/:projectId/integrations/webhooks', requireRoles(...INTEG_ROLES), (req, res) => {
+integrations.post('/projects/:projectId/integrations/webhooks', requireAccess('integrations', 'manage'), (req, res) => {
   const { name, url, events = ['*'], secret } = req.body;
   if (!name || !/^https?:\/\//.test(url || '')) throw new HttpError(400, 'name and a valid http(s) url are required');
   const w = db.insert('webhookSubscription', { id: uid('whk'), tenantId: req.ctx.tenantId, name, url, events, secret: secret || crypto.randomBytes(12).toString('hex'), active: true, createdBy: req.user.name });
   res.status(201).json(w);
 });
 
-integrations.patch('/projects/:projectId/integrations/webhooks/:id', requireRoles(...INTEG_ROLES), (req, res) => {
+integrations.patch('/projects/:projectId/integrations/webhooks/:id', requireAccess('integrations', 'manage'), (req, res) => {
   const w = db.get('webhookSubscription', req.params.id);
   if (!w || w.tenantId !== req.ctx.tenantId) throw new HttpError(404, 'Webhook not found');
   const { name, url, events, active } = req.body;
   res.json(db.update('webhookSubscription', w.id, Object.fromEntries(Object.entries({ name, url, events, active }).filter(([, v]) => v !== undefined))));
 });
 
-integrations.delete('/projects/:projectId/integrations/webhooks/:id', requireRoles(...INTEG_ROLES), (req, res) => {
+integrations.delete('/projects/:projectId/integrations/webhooks/:id', requireAccess('integrations', 'manage'), (req, res) => {
   const w = db.get('webhookSubscription', req.params.id);
   if (!w || w.tenantId !== req.ctx.tenantId) throw new HttpError(404, 'Webhook not found');
   db.remove('webhookSubscription', w.id);
   res.status(204).end();
 });
 
-integrations.post('/projects/:projectId/integrations/test', requireRoles(...INTEG_ROLES), (req, res) => {
+integrations.post('/projects/:projectId/integrations/test', requireAccess('integrations', 'manage'), (req, res) => {
   const evt = emit('test.ping', { tenantId: req.ctx.tenantId, projectId: req.ctx.projectId, entity: null, actor: actorOf(req), data: { message: 'Test event from AI Transformation Platform', at: nowIso() } });
   res.json(evt);
 });

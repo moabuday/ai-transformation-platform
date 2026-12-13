@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { db, scoped } from '../db/store.js';
-import { ROLES, canViewModule, isFullVisibility } from '../config/roles.js';
+import { ROLES, isFullVisibility } from '../config/roles.js';
 import { HttpError, projectParam, requireModule, canAccessProject } from '../middleware/context.js';
 import { readiness, assessmentCompletion, usageSummary, kpiBoard, roiReport, projectUsers, resolveTargets, utilization } from '../services/metrics.js';
 import { today, addDays } from '../services/timeline.js';
+import { canView, roleLabel } from '../services/access.js';
 
 export const analytics = Router();
 analytics.param('projectId', projectParam);
@@ -14,7 +15,7 @@ const countBy = (arr, key) => arr.reduce((m, x) => ((m[x[key] || 'Unknown'] = (m
 analytics.get('/projects/:projectId/dashboard', (req, res) => {
   const { repo, project, role, phase, user } = req.ctx;
   const full = isFullVisibility(role);
-  const can = (m) => canViewModule(role, m, phase);
+  const can = (m) => canView(project.tenantId, role, m, phase);
   const t0 = today();
   const out = { generatedAt: new Date().toISOString(), phase, role, sections: [] };
   const users = projectUsers(project);
@@ -42,7 +43,7 @@ analytics.get('/projects/:projectId/dashboard', (req, res) => {
       communityMembers: memberIds.size,
       projectUsers: users.length,
       coveragePct: users.length ? Math.round((users.filter((u) => memberIds.has(u.id)).length / users.length) * 100) : 0,
-      usersByRole: Object.entries(countBy(users, 'role')).map(([k, v]) => ({ role: k, label: ROLES[k]?.label || k, count: v })),
+      usersByRole: Object.entries(countBy(users, 'role')).map(([k, v]) => ({ role: k, label: roleLabel(project.tenantId, k), count: v })),
       techStacks: db.where('techStack', (t) => t.tenantId === project.tenantId).length,
       communityList: comms.map((c) => ({ name: c.name, type: c.type, members: (c.memberIds || []).length })),
     };
@@ -91,7 +92,7 @@ analytics.get('/projects/:projectId/dashboard', (req, res) => {
 
   if (can('roi')) {
     const r = roiReport(repo, project);
-    out.roi = { baseline: r.baseline, current: r.current, projected: r.projected, realized: r.realized, projectedSummary: r.projectedSummary, investment: r.investment, series: r.series.map((p) => ({ date: p.date, netValuePerMonth: p.netValuePerMonth, cumulativeNetValue: p.cumulativeNetValue })) };
+    out.roi = { baseline: r.baseline, current: r.current, projected: r.projected, realized: r.realized, projectedSummary: r.projectedSummary, investment: r.investment, custom: r.custom, series: r.series.map((p) => ({ date: p.date, netValuePerMonth: p.netValuePerMonth, cumulativeNetValue: p.cumulativeNetValue })) };
     out.sections.push('roi');
   }
 

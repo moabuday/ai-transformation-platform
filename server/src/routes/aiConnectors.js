@@ -1,14 +1,14 @@
 // AI model / platform connectors control panel (AI Utilization & Tokens → Connectors).
 import { Router } from 'express';
 import { db, uid } from '../db/store.js';
-import { HttpError, projectParam, requireRoles, actorOf } from '../middleware/context.js';
+import { HttpError, projectParam, requireAccess, actorOf } from '../middleware/context.js';
 import { encryptSecret, decryptSecret, maskSecret } from '../services/secrets.js';
 import { AI_PROVIDERS, testConnector, syncConnector } from '../services/aiConnectors.js';
 import { emit } from '../services/events.js';
 
 export const aiConnectors = Router();
 aiConnectors.param('projectId', projectParam);
-const MANAGE = requireRoles('platform_admin', 'transformation_lead');
+const MANAGE = requireAccess('usage', 'manage');
 
 const view = (c) => {
   const { secrets, ...rest } = c;

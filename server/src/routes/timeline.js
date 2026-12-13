@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import { db, uid } from '../db/store.js';
-import { MODULES, isFullVisibility } from '../config/roles.js';
-import { HttpError, projectParam, requireRoles, actorOf } from '../middleware/context.js';
+import { isFullVisibility } from '../config/roles.js';
+import { HttpError, projectParam, requireAccess, actorOf } from '../middleware/context.js';
 import { planDateChange, commitDateChange, validatePhases, today } from '../services/timeline.js';
 import { emit } from '../services/events.js';
+import { can } from '../services/access.js';
 
 export const timeline = Router();
 timeline.param('projectId', projectParam);
 
-const EDIT_ROLES = MODULES.timeline.edit;
 const GATE_ROLES = ['platform_admin', 'enterprise_admin', 'steering', 'transformation_lead'];
 
 timeline.get('/projects/:projectId/timeline', (req, res) => {
@@ -24,8 +24,8 @@ timeline.get('/projects/:projectId/timeline', (req, res) => {
     tasks: decorated.sort((a, b) => a.startDate.localeCompare(b.startDate)),
     changes: repo.list('timelineChange').sort((a, b) => b.changedAt.localeCompare(a.changedAt)).slice(0, 25),
     validation: validatePhases(phases),
-    canEdit: EDIT_ROLES.includes(role),
-    canManageGates: GATE_ROLES.includes(role),
+    canEdit: can(req.ctx.tenantId, role, 'timeline', 'manage'),
+    canManageGates: can(req.ctx.tenantId, role, 'timeline', 'manage', GATE_ROLES),
     stats: {
       total: decorated.length,
       done: decorated.filter((t) => t.status === 'Done').length,
@@ -42,12 +42,12 @@ function plan(req) {
 }
 
 /** Dry-run: shows impact (affected tasks, roles, validation) before committing. */
-timeline.post('/projects/:projectId/timeline/preview', requireRoles(...EDIT_ROLES), (req, res) => {
+timeline.post('/projects/:projectId/timeline/preview', requireAccess('timeline', 'manage'), (req, res) => {
   const r = plan(req);
   res.json({ change: r.change, validation: r.validation, phases: r.phases, milestones: r.milestones });
 });
 
-timeline.post('/projects/:projectId/timeline/apply', requireRoles(...EDIT_ROLES), (req, res) => {
+timeline.post('/projects/:projectId/timeline/apply', requireAccess('timeline', 'manage'), (req, res) => {
   const r = plan(req);
   if (r.validation.errors.length && !req.body.force) throw new HttpError(422, 'Timeline validation failed', r.validation.errors.map((e) => e.message));
   const { repo, tenantId, projectId } = req.ctx;
@@ -65,7 +65,7 @@ timeline.post('/projects/:projectId/tasks/:id/acknowledge', (req, res) => {
   res.json(updated);
 });
 
-timeline.post('/projects/:projectId/milestones', requireRoles(...EDIT_ROLES), (req, res) => {
+timeline.post('/projects/:projectId/milestones', requireAccess('timeline', 'manage'), (req, res) => {
   const { name, phaseId, date } = req.body;
   if (!name || !phaseId || !date) throw new HttpError(400, 'name, phaseId and date are required');
   const ph = req.ctx.repo.get('phase', phaseId);
@@ -74,21 +74,21 @@ timeline.post('/projects/:projectId/milestones', requireRoles(...EDIT_ROLES), (r
   res.status(201).json(ms);
 });
 
-timeline.patch('/projects/:projectId/phases/:id/gates/:gateId', requireRoles(...GATE_ROLES), (req, res) => {
+timeline.patch('/projects/:projectId/phases/:id/gates/:gateId', requireAccess('timeline', 'manage', GATE_ROLES), (req, res) => {
   const ph = req.ctx.repo.get('phase', req.params.id);
   if (!ph) throw new HttpError(404, 'Phase not found');
   const gates = ph.gates.map((g) => (g.id === req.params.gateId ? { ...g, met: !!req.body.met, by: req.user.name, at: new Date().toISOString() } : g));
   res.json(req.ctx.repo.update('phase', ph.id, { gates }));
 });
 
-timeline.post('/projects/:projectId/phases/:id/gates', requireRoles(...GATE_ROLES), (req, res) => {
+timeline.post('/projects/:projectId/phases/:id/gates', requireAccess('timeline', 'manage', GATE_ROLES), (req, res) => {
   const ph = req.ctx.repo.get('phase', req.params.id);
   if (!ph || !req.body.label) throw new HttpError(400, 'phase and label required');
   res.json(req.ctx.repo.update('phase', ph.id, { gates: [...ph.gates, { id: uid('g'), label: req.body.label, met: false }] }));
 });
 
 /** Gate check + advance to next phase. Steering can override unmet gates with a justification. */
-timeline.post('/projects/:projectId/phases/advance', requireRoles(...GATE_ROLES), (req, res) => {
+timeline.post('/projects/:projectId/phases/advance', requireAccess('timeline', 'manage', GATE_ROLES), (req, res) => {
   const { repo, project, tenantId, projectId, role } = req.ctx;
   const cur = repo.list('phase').find((p) => p.number === project.currentPhase);
   if (project.currentPhase >= 5) throw new HttpError(400, 'Project is already in the final phase');

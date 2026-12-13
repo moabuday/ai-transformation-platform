@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, Building2, CalendarRange, ClipboardCheck, Video, Bot, ShieldCheck, TrendingUp, Target, Cpu, Users, RefreshCw, Webhook,
-  Sparkles, Radio, ChevronDown, CheckCircle2, LogOut,
+  Sparkles, Radio, ChevronDown, CheckCircle2, LogOut, FolderKanban,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../context/AppContext.jsx';
@@ -34,25 +34,32 @@ function UserMenu() {
   );
 }
 
+function Picker({ icon: Icon, label, value, onChange, children }) {
+  return (
+    <label className="relative flex items-center rounded-lg border border-slate-200 bg-white pl-2.5 pr-7 h-9 text-sm hover:border-slate-300">
+      <Icon size={14} className="text-slate-400 mr-2" />
+      <span className="sr-only">{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="appearance-none bg-transparent focus:outline-none max-w-[260px] truncate font-medium">{children}</select>
+      <ChevronDown size={14} className="absolute right-2 text-slate-400 pointer-events-none" />
+    </label>
+  );
+}
+
+/** Enterprise picker, then the projects of the chosen enterprise. */
 function ProjectSwitcher() {
   const { me, projectId, setProjectId } = useApp();
   if (!me) return null;
-  const tenants = Object.fromEntries(me.tenants.map((t) => [t.id, t.name]));
-  const groups = {};
-  for (const p of me.projects) (groups[tenants[p.tenantId]] ||= []).push(p);
+  const tenantId = me.projects.find((p) => p.id === projectId)?.tenantId || '';
+  const projectsOf = (id) => me.projects.filter((p) => p.tenantId === id);
   return (
-    <label className="relative flex items-center rounded-lg border border-slate-200 bg-white pl-2.5 pr-7 h-9 text-sm hover:border-slate-300">
-      <Building2 size={14} className="text-slate-400 mr-2" />
-      <span className="sr-only">Project</span>
-      <select value={projectId || ''} onChange={(e) => setProjectId(e.target.value)} className="appearance-none bg-transparent focus:outline-none max-w-[300px] truncate font-medium">
-        {Object.entries(groups).map(([t, ps]) => (
-          <optgroup key={t} label={t}>
-            {ps.map((p) => <option key={p.id} value={p.id}>{p.name} · P{p.currentPhase}</option>)}
-          </optgroup>
-        ))}
-      </select>
-      <ChevronDown size={14} className="absolute right-2 text-slate-400 pointer-events-none" />
-    </label>
+    <>
+      <Picker icon={Building2} label="Enterprise" value={tenantId} onChange={(id) => setProjectId(projectsOf(id)[0].id)}>
+        {me.tenants.map((t) => <option key={t.id} value={t.id} disabled={!projectsOf(t.id).length}>{t.name}{projectsOf(t.id).length ? '' : ' (no projects yet)'}</option>)}
+      </Picker>
+      <Picker icon={FolderKanban} label="Project" value={projectId || ''} onChange={setProjectId}>
+        {projectsOf(tenantId).map((p) => <option key={p.id} value={p.id}>{p.name} · P{p.currentPhase}</option>)}
+      </Picker>
+    </>
   );
 }
 

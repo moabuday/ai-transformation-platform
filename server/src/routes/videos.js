@@ -6,7 +6,7 @@ import path from 'node:path';
 import multer from 'multer';
 import { fileURLToPath } from 'node:url';
 import { uid, nowIso, trackPending } from '../db/store.js';
-import { canViewModule, MODULES } from '../config/roles.js';
+import { can, canView } from '../services/access.js';
 import { HttpError, projectParam, actorOf } from '../middleware/context.js';
 import { emit } from '../services/events.js';
 
@@ -36,8 +36,8 @@ const STATUSES = ['Uploaded', 'Analysis Requested', 'Analyzed', 'Recommendations
 
 function guard(req, write = false) {
   const { role, phase } = req.ctx;
-  if (!canViewModule(role, 'videos', phase)) throw new HttpError(403, 'Workflow videos are not available for your role in this phase');
-  if (write && !MODULES.videos.edit.includes(role)) throw new HttpError(403, 'Your role cannot upload videos');
+  if (!canView(req.ctx.tenantId, role, 'videos', phase)) throw new HttpError(403, 'Workflow videos are not available for your role in this phase');
+  if (write && !can(req.ctx.tenantId, role, 'videos', 'contribute')) throw new HttpError(403, 'Your role cannot upload videos');
 }
 function pick(body) {
   const out = {};

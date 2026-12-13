@@ -2,7 +2,7 @@
 // Every function receives a scoped repo (tenant + project) so data never crosses boundaries.
 import { DIMENSIONS } from '../config/assessments.js';
 import { ENTITIES } from '../config/entities.js';
-import { db } from '../db/store.js';
+import { db, uid } from '../db/store.js';
 import { addDays, today, diffDays } from './timeline.js';
 
 const round = (n, d = 1) => (Number.isFinite(n) ? Math.round(n * 10 ** d) / 10 ** d : null);
@@ -283,6 +283,33 @@ export function kpiBoard(repo, project) {
   });
 }
 
+// ---------- Custom baselines ----------
+const numOrNull = (v) => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+
+export function cleanBaselines(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 50).flatMap((m) => {
+    const label = String(m?.label || '').trim().slice(0, 80);
+    if (!label) return [];
+    return [{
+      id: m.id || uid('bl'), label, unit: String(m.unit || '').slice(0, 20), direction: m.direction === 'up' ? 'up' : 'down',
+      baseline: numOrNull(m.baseline) ?? 0, current: numOrNull(m.current), target: numOrNull(m.target),
+      valuePerUnit: numOrNull(m.valuePerUnit) ?? 0, kpiId: m.kpiId || null,
+    }];
+  });
+}
+
+/** Custom metrics: current value (a linked KPI wins over the typed one), improvement and monthly value. */
+export function customBaselines(repo, project) {
+  return (project.baseline?.custom || []).map((m) => {
+    const kpi = m.kpiId ? repo.get('kpi', m.kpiId) : null;
+    const current = (kpi ? kpiValueAt(repo, project, kpi, today()) : null) ?? m.current;
+    const sign = m.direction === 'up' ? 1 : -1;
+    const improvement = current == null ? null : round((current - m.baseline) * sign, 2);
+    const span = m.target == null ? 0 : (m.target - m.baseline) * sign;
+    return { ...m, current, kpiName: kpi?.name || null, improvement, progress: improvement != null && span > 0 ? round((improvement / span) * 100) : null, monthlyValue: round((improvement || 0) * (m.valuePerUnit || 0), 0) };
+  });
+}
+
 // ---------- ROI ----------
 function aiSpendMonthly(repo, asOf) {
   const lic = repo.list('licenseAllocation', (l) => d10(l.createdAt) <= asOf);
@@ -325,7 +352,9 @@ export function roiReport(repo, project) {
   let cumulative = 0;
   for (const p of series) { cumulative += Math.max(0, p.netValuePerMonth); p.cumulativeNetValue = round(cumulative, 0); }
   const baselineReadiness = readiness(repo, { baselineOnly: true }).overall ?? b.readinessScore ?? null;
+  const items = customBaselines(repo, project);
   return {
+    custom: { items, monthlyValue: round(items.reduce((s, m) => s + m.monthlyValue, 0), 0) },
     baseline: { ...b, readinessScore: baselineReadiness, capturedAt: b.capturedAt },
     current,
     projected,
