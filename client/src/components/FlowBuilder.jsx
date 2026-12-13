@@ -1,12 +1,16 @@
 import { useState } from 'react';
-import { BellRing, ClipboardCheck, CalendarClock, Copy, Wand2, ListChecks, CheckCircle2, ExternalLink } from 'lucide-react';
+import { BellRing, ClipboardCheck, CalendarClock, Blocks, Copy,Wand2, ListChecks, CheckCircle2, ExternalLink } from 'lucide-react';
 import { api, API_BASE } from '../api.js';
 import { useApp } from '../context/AppContext.jsx';
 import { Card, Button, Field, Input, Select, ErrorBox, cx } from './ui.jsx';
 import { TEMPLATES, EVENT_CHOICES } from '../flows/templates.js';
+import { CUSTOM } from '../flows/custom.js';
 import { createFlow, redirectUri } from '../flows/dataverse.js';
 
-const ICONS = { notify: BellRing, approval: ClipboardCheck, reminder: CalendarClock };
+const ICONS = { notify: BellRing, approval: ClipboardCheck, reminder: CalendarClock, custom: Blocks };
+const ALL_TEMPLATES = [...TEMPLATES, CUSTOM];
+// Template settings are either fixed or depend on the answers so far.
+const resolve = (setting, values) => (typeof setting === 'function' ? setting(values) : setting);
 const link = 'text-indigo-700 underline inline-flex items-center gap-1';
 const External = ({ href, children }) => <a className={link} href={href} target="_blank" rel="noreferrer">{children}<ExternalLink size={11} /></a>;
 
@@ -21,6 +25,33 @@ function Choice({ active, onClick, icon: Icon, title, text }) {
       <div className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Icon size={16} className="text-indigo-600" />{title}</div>
       <div className="text-xs text-slate-500 mt-1">{text}</div>
     </button>
+  );
+}
+
+function Question({ q, value, onChange }) {
+  if (q.type === 'toggle') {
+    return <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />{q.label}</label>;
+  }
+  if (q.type === 'checks' || q.type === 'events') {
+    return (
+      <fieldset>
+        <legend className="text-xs font-medium text-slate-600 mb-1">{q.label}</legend>
+        <div className="grid sm:grid-cols-2 gap-1.5">
+          {(q.options || EVENT_CHOICES).map(([key, label]) => (
+            <label key={key} className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={value.includes(key)} onChange={() => onChange(value.includes(key) ? value.filter((x) => x !== key) : [...value, key])} />{label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    );
+  }
+  return (
+    <Field label={q.label} hint={q.hint}>
+      {q.type === 'select'
+        ? <Select value={value} onChange={(e) => onChange(e.target.value)} options={q.options} />
+        : <Input value={value} placeholder={q.placeholder} onChange={(e) => onChange(e.target.value)} />}
+    </Field>
   );
 }
 
@@ -49,7 +80,7 @@ export default function FlowBuilder({ apiKey, tenantId, onConnected }) {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState(null);
 
-  const template = TEMPLATES.find((t) => t.key === templateKey);
+  const template = ALL_TEMPLATES.find((t) => t.key === templateKey);
   const ctx = { apiBase: API_BASE || window.location.origin, apiKey, projectId };
   const problem = template ? template.validate(values) : null;
   const local = /\/\/(localhost|127\.)/.test(ctx.apiBase);
@@ -58,7 +89,6 @@ export default function FlowBuilder({ apiKey, tenantId, onConnected }) {
   const reset = () => { setCreated(false); setUrl(''); setConnected(false); setError(null); };
   const pick = (t) => { setTemplateKey(t.key); setValues(t.defaults); setMethod(null); reset(); };
   const set = (key, value) => { setValues((v) => ({ ...v, [key]: value })); reset(); };
-  const toggleEvent = (type) => set('events', values.events.includes(type) ? values.events.filter((e) => e !== type) : [...values.events, type]);
   const setSetting = (key, value) => {
     const next = { ...settings, [key]: value };
     setSettings(next);
@@ -69,7 +99,7 @@ export default function FlowBuilder({ apiKey, tenantId, onConnected }) {
   const create = async () => {
     setError(null); setBusy(true);
     try {
-      await createFlow({ settings, name: flowName, description: template.summary, definition: template.build(values, ctx), connectors: template.connectors });
+      await createFlow({ settings, name: flowName, description: template.summary, definition: template.build(values, ctx), connectors: resolve(template.connectors, values) });
       setCreated(true);
       notify('Flow created in Power Automate');
     } catch (e) { setError(e); } finally { setBusy(false); }
@@ -81,44 +111,29 @@ export default function FlowBuilder({ apiKey, tenantId, onConnected }) {
       if (!/^https:\/\//.test(url.trim())) throw new Error('Paste the full HTTP URL from the flow trigger. It starts with https://');
       await api(`/projects/${projectId}/integrations/webhooks`, { method: 'POST', body: { name: flowName, url: url.trim(), events: template.events(values) } });
       setConnected(true);
-      if (template.key === 'notify') await api(`/projects/${projectId}/integrations/test`, { method: 'POST' });
+      if (sendsTest) await api(`/projects/${projectId}/integrations/test`, { method: 'POST' });
       notify('Flow connected');
       setTimeout(onConnected, 800);
     } catch (e) { setError(e); } finally { setBusy(false); }
   };
 
+  const sendsTest = template ? template.sendsTest?.(values) ?? template.key === 'notify' : false;
+  const needsUrl = template ? resolve(template.needsUrl, values) : false;
   const settingsReady = settings.environmentUrl && settings.directoryId && settings.clientId;
-  const showConnect = template?.needsUrl && !problem && (method === 'guide' || (method === 'auto' && created));
+  const showConnect = needsUrl && !problem && (method === 'guide' || (method === 'auto' && created));
 
   return (
     <div className="space-y-4">
       <Card title="1. What should the flow do?">
-        <div className="grid gap-3 md:grid-cols-3">
-          {TEMPLATES.map((t) => <Choice key={t.key} active={t.key === templateKey} onClick={() => pick(t)} icon={ICONS[t.key]} title={t.name} text={t.summary} />)}
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {ALL_TEMPLATES.map((t) => <Choice key={t.key} active={t.key === templateKey} onClick={() => pick(t)} icon={ICONS[t.key]} title={t.name} text={t.summary} />)}
         </div>
       </Card>
 
       {template && (
         <Card title="2. A few details">
           <div className="space-y-3 max-w-xl">
-            {template.questions.filter((q) => !q.showIf || q.showIf(values)).map((q) => (q.type === 'events' ? (
-              <fieldset key={q.key}>
-                <legend className="text-xs font-medium text-slate-600 mb-1">{q.label}</legend>
-                <div className="grid sm:grid-cols-2 gap-1.5">
-                  {EVENT_CHOICES.map(([type, label]) => (
-                    <label key={type} className="flex items-center gap-2 text-sm text-slate-700">
-                      <input type="checkbox" checked={values.events.includes(type)} onChange={() => toggleEvent(type)} />{label}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            ) : (
-              <Field key={q.key} label={q.label} hint={q.hint}>
-                {q.type === 'select'
-                  ? <Select value={values[q.key]} onChange={(e) => set(q.key, e.target.value)} options={q.options} />
-                  : <Input value={values[q.key]} placeholder={q.placeholder} onChange={(e) => set(q.key, e.target.value)} />}
-              </Field>
-            )))}
+            {resolve(template.questions, values).filter((q) => !q.showIf || q.showIf(values)).map((q) => <Question key={q.key} q={q} value={values[q.key]} onChange={(value) => set(q.key, value)} />)}
             {problem && <p className="text-xs text-amber-700">{problem}</p>}
           </div>
         </Card>
@@ -155,7 +170,7 @@ export default function FlowBuilder({ apiKey, tenantId, onConnected }) {
                   <ol className="list-decimal ml-5 mt-1 text-xs space-y-1">
                     <li>Open <External href="https://make.powerautomate.com">make.powerautomate.com</External> → Solutions → Default Solution → Cloud flows → open the flow → Edit.</li>
                     <li>Sign in to each connection it asks for, save, then Turn on.</li>
-                    {template.needsUrl && <li>Open the first step, copy its "HTTP URL" and paste it below.</li>}
+                    {needsUrl && <li>Open the first step, copy its "HTTP URL" and paste it below.</li>}
                   </ol>
                 </div>
               )}
@@ -190,7 +205,7 @@ export default function FlowBuilder({ apiKey, tenantId, onConnected }) {
           </div>
           {connected && (
             <p className="text-sm text-emerald-800 mt-2 flex items-center gap-1.5"><CheckCircle2 size={15} />
-              {template.key === 'notify' ? 'Connected. A test message is on its way to your channel.' : 'Connected. Request a sign-off to try it.'}
+              {sendsTest ? 'Connected. A test event is on its way to the flow.' : 'Connected. Do the thing you chose (for example request a sign-off) to try it.'}
             </p>
           )}
         </Card>

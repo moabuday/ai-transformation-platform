@@ -27,9 +27,25 @@ export function parseChannelLink(link) {
   }
 }
 
-const emails = (s) => String(s || '').split(/[;,\s]+/).filter(Boolean);
+export const emails = (s) => String(s || '').split(/[;,\s]+/).filter(Boolean);
+export const emailError = (s) => (emails(s).length && emails(s).every((e) => /^[^@]+@[^@]+\.[^@]+$/.test(e)) ? null : 'Enter one or more email addresses.');
 
-const definition = (triggers, actions) => ({
+export const SCHEDULE_QUESTIONS = [
+  { key: 'frequency', label: 'How often', type: 'select', options: [{ value: 'Hour', label: 'Every hour' }, { value: 'Day', label: 'Every day' }, { value: 'Week', label: 'Every week' }] },
+  { key: 'day', label: 'On which day', type: 'select', options: WEEK_DAYS, showIf: (v) => v.frequency === 'Week' },
+  { key: 'hour', label: 'At what hour (UTC)', type: 'select', options: Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${String(h).padStart(2, '0')}:00` })), showIf: (v) => v.frequency !== 'Hour' },
+];
+
+export const recurrence = (v) => ({
+  type: 'Recurrence',
+  recurrence: {
+    frequency: v.frequency,
+    interval: 1,
+    ...(v.frequency === 'Hour' ? {} : { timeZone: 'UTC', schedule: { hours: [v.hour], minutes: [0], ...(v.frequency === 'Week' ? { weekDays: [v.day] } : {}) } }),
+  },
+});
+
+export const definition =(triggers, actions) => ({
   $schema: 'https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#',
   contentVersion: '1.0.0.0',
   parameters: { $connections: { defaultValue: {}, type: 'Object' }, $authentication: { defaultValue: {}, type: 'SecureObject' } },
@@ -44,9 +60,9 @@ const EVENT_SCHEMA = {
     actor: { type: ['object', 'null'] }, data: { type: ['object', 'null'] },
   },
 };
-const httpTrigger = () => ({ manual: { type: 'Request', kind: 'Http', inputs: { schema: EVENT_SCHEMA, triggerAuthenticationType: 'All' } } });
+export const httpTrigger = () =>({ manual: { type: 'Request', kind: 'Http', inputs: { schema: EVENT_SCHEMA, triggerAuthenticationType: 'All' } } });
 
-const connectorAction = (type, connector, operationId, parameters, runAfter = {}) => ({
+export const connectorAction =(type, connector, operationId, parameters, runAfter = {}) => ({
   type,
   runAfter,
   inputs: {
@@ -63,7 +79,7 @@ const teamsPost = (channelLink, messageBody, runAfter) => {
 };
 
 /** HTTP action carrying the enterprise API key: inputs are hidden from the run history. */
-const httpAction = (inputs, runAfter = {}) => ({ type: 'Http', runAfter, inputs, runtimeConfiguration: { secureData: { properties: ['inputs'] } } });
+export const httpAction =(inputs, runAfter = {}) => ({ type: 'Http', runAfter, inputs, runtimeConfiguration: { secureData: { properties: ['inputs'] } } });
 
 const NOTIFY_MESSAGE = "<p><b>@{triggerBody()?['eventType']}</b><br>@{coalesce(triggerBody()?['data']?['title'], triggerBody()?['data']?['name'], triggerBody()?['data']?['message'], triggerBody()?['recordId'])}<br>By: @{triggerBody()?['actor']?['name']}</p>";
 
