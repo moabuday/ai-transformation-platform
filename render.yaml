@@ -20,3 +20,16 @@ services:
         value: aitransformation-9701d
       - key: FIREBASE_SERVICE_ACCOUNT_B64
         sync: false # secret - paste the base64 service-account value when creating the Blueprint
+      # Optional "Sign in with email" (docs/SIGN_IN.md). Add the values in the Render dashboard.
+      - key: MS_OAUTH_CLIENT_ID
+        sync: false
+      - key: MS_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_OAUTH_CLIENT_ID
+        sync: false
+      - key: GITHUB_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_ID
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_SECRET
+        sync: false

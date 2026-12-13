@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Signing in…</title>
+  </head>
+  <body>
+    <p id="status">Completing sign-in…</p>
+    <script>
+      // Hand the result to the app tab that opened this window, then close.
+      var result = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+      history.replaceState(null, '', location.pathname);
+      var channel = new BroadcastChannel('aitp-oauth');
+      channel.postMessage(result);
+      channel.close();
+      document.getElementById('status').textContent = 'Done. You can close this window.';
+      window.close();
+    </script>
+  </body>
+</html>

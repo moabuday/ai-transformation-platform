@@ -14,6 +14,7 @@ import { integrations, inbound } from './routes/integrations.js';
 import { sso } from './routes/sso.js';
 import { aiConnectors } from './routes/aiConnectors.js';
 import { agents } from './routes/agents.js';
+import { oauth, oauthCallback } from './routes/oauth.js';
 
 let ready = null;
 export function ensureReady() {
@@ -66,10 +67,10 @@ export function createApp() {
   app.use(express.json({ limit: '5mb' }));
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, store: USE_FIRESTORE ? 'firestore' : 'json', time: new Date().toISOString() }));
-  app.use('/api', publicMeta, sso);
+  app.use('/api', publicMeta, sso, oauthCallback); // the provider redirects the browser to the callback
   app.use('/api/inbound', inbound); // API-key auth (Power Automate)
   app.use('/api', meta);
-  app.use('/api', authenticate, org, entities, timeline, assessments, videos, analytics, integrations, aiConnectors, agents);
+  app.use('/api', authenticate, org, entities, timeline, assessments, videos, analytics, integrations, aiConnectors, agents, oauth);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
   // eslint-disable-next-line no-unused-vars

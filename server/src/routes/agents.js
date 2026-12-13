@@ -7,6 +7,7 @@ import { HttpError, projectParam, requireAccess, requireModule, actorOf } from '
 import { can } from '../services/access.js';
 import { encryptSecret, decryptSecret, maskSecret } from '../services/secrets.js';
 import { AGENT_PROVIDERS, cleanEndpoint, complete } from '../services/agentModels.js';
+import { claim } from '../services/oauth.js';
 import { emit } from '../services/events.js';
 
 export const agents = Router();
@@ -30,8 +31,8 @@ function loadAgent(req) {
 const modelsOf = (tenantId) => db.where('agentModel', (m) => m.tenantId === tenantId);
 const modelView = (m, withHint) => {
   let hint;
-  if (withHint) { try { hint = maskSecret(decryptSecret(m.secret)); } catch { hint = '(unreadable - re-enter)'; } }
-  return { id: m.id, provider: m.provider, name: m.name, model: m.model, ...(withHint ? { endpoint: m.endpoint, keyHint: hint } : {}) };
+  if (withHint && !m.oauth) { try { hint = maskSecret(decryptSecret(m.secret)); } catch { hint = '(unreadable - re-enter)'; } }
+  return { id: m.id, provider: m.provider, name: m.name, model: m.model, ...(withHint ? { endpoint: m.endpoint, keyHint: hint, project: m.project, authMode: m.oauth ? 'signin' : 'key', signedInAs: m.oauth?.account } : {}) };
 };
 const agentView = (req, a) => ({ ...a, canEdit: editable(req, a) });
 
@@ -127,7 +128,7 @@ agents.post('/projects/:projectId/agents/:id/chat', SEE, async (req, res, next) 
 });
 
 // ---------------- Model connections (enterprise-wide) ----------------
-function modelFields(body, existing) {
+function modelFields(req, body, existing) {
   const provider = existing?.provider || body.provider;
   const def = AGENT_PROVIDERS[provider];
   if (!def) throw new HttpError(400, 'Choose an AI provider');
@@ -135,10 +136,19 @@ function modelFields(body, existing) {
   if (!model) throw new HttpError(400, 'Enter the model name');
   const endpoint = def.needsEndpoint ? cleanEndpoint(body.endpoint ?? existing?.endpoint) : null;
   if (def.needsEndpoint && !endpoint) throw new HttpError(400, 'The endpoint looks like https://your-resource.openai.azure.com');
+  const project = provider === 'gemini' ? text(body.project ?? existing?.project, 100) : '';
+  const fields = { provider, model, endpoint, project, name: text(body.name, 80) || `${def.label} · ${model}` };
+  // A new endpoint needs its key or sign-in again, so stored credentials cannot be redirected to another resource.
+  const sameEndpoint = endpoint === (existing?.endpoint ?? null);
+  if (def.signIn && (body.authMode || (existing?.oauth ? 'signin' : 'key')) === 'signin') {
+    const fresh = body.oauthHandoff ? claim(body.oauthHandoff, { userId: req.user.id, tenantId: req.ctx.tenantId, purpose: def.signIn }) : null;
+    const oauth = fresh?.oauth || (sameEndpoint ? existing?.oauth : null);
+    if (!oauth) throw new HttpError(400, 'Press "Sign in" first (needed again if you changed the endpoint)');
+    return { fields: { ...fields, secret: null, oauth }, done: fresh?.done || (() => {}) };
+  }
   const key = text(body.apiKey, 500);
-  // A new endpoint must come with its key again, so a stored key cannot be redirected to another resource.
-  if (!key && (!existing?.secret || endpoint !== (existing.endpoint ?? null))) throw new HttpError(400, 'Paste the API key');
-  return { provider, model, endpoint, name: text(body.name, 80) || `${def.label} · ${model}`, secret: key ? encryptSecret(key) : existing.secret };
+  if (!key && (!existing?.secret || !sameEndpoint)) throw new HttpError(400, 'Paste the API key');
+  return { fields: { ...fields, secret: key ? encryptSecret(key) : existing.secret, oauth: null }, done: () => {} };
 }
 
 function loadModel(req) {
@@ -148,13 +158,18 @@ function loadModel(req) {
 }
 
 agents.post('/projects/:projectId/agent-models', MANAGE_MODELS, (req, res) => {
-  const m = db.insert('agentModel', { id: uid('agm'), tenantId: req.ctx.tenantId, ...modelFields(req.body || {}), createdBy: req.user.name });
+  const { fields, done } = modelFields(req, req.body || {});
+  const m = db.insert('agentModel', { id: uid('agm'), tenantId: req.ctx.tenantId, ...fields, createdBy: req.user.name });
+  done();
   res.status(201).json(modelView(m, true));
 });
 
 agents.patch('/projects/:projectId/agent-models/:id', MANAGE_MODELS, (req, res) => {
   const m = loadModel(req);
-  res.json(modelView(db.update('agentModel', m.id, modelFields(req.body || {}, m)), true));
+  const { fields, done } = modelFields(req, req.body || {}, m);
+  const saved = db.update('agentModel', m.id, fields);
+  done();
+  res.json(modelView(saved, true));
 });
 
 agents.delete('/projects/:projectId/agent-models/:id', MANAGE_MODELS, (req, res) => {

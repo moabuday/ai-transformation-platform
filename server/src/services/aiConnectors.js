@@ -4,6 +4,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { db, uid, nowIso, scoped, flushPending } from '../db/store.js';
 import { decryptSecret } from './secrets.js';
+import { accessToken } from './oauth.js';
 import { emit } from './events.js';
 
 const DAY = 86400000;
@@ -24,27 +25,30 @@ export const AI_PROVIDERS = {
   },
   github_copilot: {
     label: 'GitHub Copilot', vendor: 'GitHub', metrics: 'Daily active / engaged users, suggestions & chats, seats',
-    fields: [{ key: 'org', label: 'GitHub organization (login)', required: true }, { key: 'token', label: 'Token (fine-grained PAT or GitHub App token with "Copilot metrics" + "Copilot Business" read)', secret: true, required: true }],
-    help: 'Requires Copilot Business/Enterprise and the "Copilot metrics API access" policy enabled for the organization.',
+    signIn: 'github_copilot',
+    fields: [{ key: 'org', label: 'GitHub organization (login)', required: true }, { key: 'token', label: 'Token with the read:org scope', secret: true, required: true, auth: true }],
+    help: 'Requires Copilot Business/Enterprise and the "Copilot usage metrics" policy enabled for the organization. Reports cover the last 28 days.',
   },
   m365_copilot: {
     label: 'Microsoft 365 Copilot', vendor: 'Microsoft', metrics: 'Daily active users vs. enabled (licensed) users',
+    signIn: 'm365_copilot',
     fields: [
-      { key: 'tenantId', label: 'Entra tenant ID', required: true },
-      { key: 'clientId', label: 'App registration (client) ID', required: true },
-      { key: 'clientSecret', label: 'Client secret', secret: true, required: true },
+      { key: 'tenantId', label: 'Entra tenant ID', required: true, auth: true },
+      { key: 'clientId', label: 'App registration (client) ID', required: true, auth: true },
+      { key: 'clientSecret', label: 'Client secret', secret: true, required: true, auth: true },
     ],
-    help: 'Entra admin center → App registrations → New registration → API permissions: Microsoft Graph Reports.Read.All (application) → Grant admin consent → Certificates & secrets.',
+    help: 'Sign in with a work account that has the Reports Reader role, or use an app registration: API permissions → Microsoft Graph Reports.Read.All (application) → Grant admin consent → Certificates & secrets.',
   },
   azure_openai: {
     label: 'Azure OpenAI / AI Foundry', vendor: 'Microsoft', metrics: 'Prompt & generated tokens per deployment per day',
+    signIn: 'azure_openai_usage',
     fields: [
-      { key: 'tenantId', label: 'Entra tenant ID', required: true },
-      { key: 'clientId', label: 'App registration (client) ID', required: true },
-      { key: 'clientSecret', label: 'Client secret', secret: true, required: true },
+      { key: 'tenantId', label: 'Entra tenant ID', required: true, auth: true },
+      { key: 'clientId', label: 'App registration (client) ID', required: true, auth: true },
+      { key: 'clientSecret', label: 'Client secret', secret: true, required: true, auth: true },
       { key: 'resourceId', label: 'Resource ID (/subscriptions/…/providers/Microsoft.CognitiveServices/accounts/…)', required: true },
     ],
-    help: 'Grant the app registration the "Monitoring Reader" role on the Azure OpenAI resource.',
+    help: 'The account you sign in with, or the app registration, needs the "Monitoring Reader" role on the Azure OpenAI resource.',
   },
   custom_push: {
     label: 'Other / custom (push via API)', vendor: 'Custom', metrics: 'Anything you post to /api/inbound/usage',
@@ -153,27 +157,39 @@ async function fetchOpenAI(cfg, sec, { from, to }) {
   return { rows };
 }
 
-async function fetchGitHubCopilot(cfg, sec, { from }) {
-  const h = { Authorization: `Bearer ${sec.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'aitp-connector' };
+async function fetchGitHubCopilot(cfg, sec) {
+  const h = { Authorization: `Bearer ${sec.accessToken || sec.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2026-03-10', 'User-Agent': 'aitp-connector' };
   const org = encodeURIComponent(cfg.org);
-  const since = new Date(Math.max(from.getTime(), Date.now() - 27 * DAY)).toISOString();
-  const days = await getJson(`https://api.github.com/orgs/${org}/copilot/metrics?since=${since}&per_page=28`, { headers: h }, 'GitHub');
-  const rows = (Array.isArray(days) ? days : []).map((d) => {
-    const sum = (arr, f) => (arr || []).reduce((s, x) => s + f(x), 0);
-    const suggestions = sum(d.copilot_ide_code_completions?.editors, (e) => sum(e.models, (m) => sum(m.languages, (l) => l.total_code_suggestions || 0)));
-    const chats = sum(d.copilot_ide_chat?.editors, (e) => sum(e.models, (m) => m.total_chats || 0)) + sum(d.copilot_dotcom_chat?.models, (m) => m.total_chats || 0);
-    return { date: d.date, model: 'GitHub Copilot', inputTokens: 0, outputTokens: 0, credits: suggestions + chats, activeUsers: d.total_active_users || 0, cost: 0 };
-  });
+  // The API answers with links to report files covering the latest 28 days (empty when there is no data yet).
+  const report = await getJson(`https://api.github.com/orgs/${org}/copilot/metrics/reports/organization-28-day/latest`, { headers: h }, 'GitHub');
+  const records = [];
+  for (const link of report.download_links || []) {
+    if (!String(link).startsWith('https://')) continue;
+    // Signed download links: the GitHub token is deliberately not sent with them.
+    const res = await fetch(link, { signal: AbortSignal.timeout(60000) });
+    if (!res.ok) throw new Error(`GitHub report download ${res.status}: ${res.statusText}`);
+    records.push(...parseReport(await res.text()));
+  }
+  const rows = records.flatMap((x) => x.day_totals || [x]).filter((d) => d.day).map((d) => ({
+    date: String(d.day).slice(0, 10), model: 'GitHub Copilot', inputTokens: 0, outputTokens: 0,
+    credits: (d.code_generation_activity_count || 0) + (d.user_initiated_interaction_count || 0), activeUsers: d.daily_active_users || 0, cost: 0,
+  }));
   let seats;
   try {
     const b = await getJson(`https://api.github.com/orgs/${org}/copilot/billing`, { headers: h }, 'GitHub');
     seats = b.seat_breakdown?.total;
   } catch { /* billing scope optional */ }
-  return { rows, seats };
+  // `since` limits what a sync replaces, so days older than the report are kept.
+  return { rows, seats, since: rows.length ? rows.reduce((min, r) => (r.date < min ? r.date : min), rows[0].date) : '9999-12-31' };
+}
+
+/** A report file is either one JSON document or one JSON record per line. */
+function parseReport(body) {
+  try { return [].concat(JSON.parse(body)); } catch { return body.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)); }
 }
 
 async function fetchM365Copilot(cfg, sec) {
-  const token = await entraToken(cfg, sec.clientSecret, 'https://graph.microsoft.com/.default');
+  const token = sec.accessToken || await entraToken(cfg, sec.clientSecret, 'https://graph.microsoft.com/.default');
   const h = { Authorization: `Bearer ${token}` };
   const urls = [
     "https://graph.microsoft.com/v1.0/copilot/reports/getMicrosoft365CopilotUserCountTrend(period='D30')?$format=application/json",
@@ -193,7 +209,7 @@ async function fetchM365Copilot(cfg, sec) {
 }
 
 async function fetchAzureOpenAI(cfg, sec, { from, to }) {
-  const token = await entraToken(cfg, sec.clientSecret, 'https://management.azure.com/.default');
+  const token = sec.accessToken || await entraToken(cfg, sec.clientSecret, 'https://management.azure.com/.default');
   const q = new URLSearchParams({
     'api-version': '2023-10-01', metricnames: 'ProcessedPromptTokens,GeneratedTokens', timespan: `${from.toISOString()}/${to.toISOString()}`,
     interval: 'P1D', aggregation: 'Total', $filter: "ModelDeploymentName eq '*'",
@@ -228,7 +244,9 @@ async function fetchAnthropicSafe(...args) {
 
 const FETCHERS = { anthropic: fetchAnthropicSafe, openai: fetchOpenAI, github_copilot: fetchGitHubCopilot, m365_copilot: fetchM365Copilot, azure_openai: fetchAzureOpenAI };
 
-function secretsOf(c) {
+/** What a fetcher authenticates with: a token from the person's sign-in, or the stored keys. */
+async function secretsOf(c) {
+  if (c.oauth) return { accessToken: await accessToken(c.oauth, (oauth) => { c.oauth = oauth; db.update('aiConnector', c.id, { oauth }); }) };
   return Object.fromEntries(Object.entries(c.secrets || {}).map(([k, v]) => [k, decryptSecret(v)]));
 }
 
@@ -237,7 +255,7 @@ export async function testConnector(c) {
   const f = FETCHERS[c.provider];
   if (!f) return { ok: true, message: 'Push connector - nothing to test. Post rows to /api/inbound/usage.' };
   const to = utcMidnight(Date.now());
-  const r = await f(c.config || {}, secretsOf(c), { from: new Date(to.getTime() - 7 * DAY), to });
+  const r = await f(c.config || {}, await secretsOf(c), { from: new Date(to.getTime() - 7 * DAY), to });
   return { ok: true, message: `Connected. ${r.rows.length} daily rows available for the last 7 days${r.seats != null ? `, ${r.seats} seats` : ''}.` };
 }
 
@@ -249,10 +267,10 @@ export async function syncConnector(c, { days = 30, actor } = {}) {
   const to = utcMidnight(Date.now() + DAY); // include today's partial data where the provider has it
   const from = new Date(utcMidnight(Date.now()).getTime() - Math.min(Math.max(Number(days) || 30, 1), 90) * DAY);
   try {
-    const { rows, seats } = await f(c.config || {}, secretsOf(c), { from, to });
+    const { rows, seats, since } = await f(c.config || {}, await secretsOf(c), { from, to });
     const source = `connector:${c.id}`;
     const fromDay = isoDay(from);
-    for (const old of repo.list('usageRecord', (r) => r.source === source && r.date >= fromDay)) repo.remove('usageRecord', old.id);
+    for (const old of repo.list('usageRecord', (r) => r.source === source && r.date >= (since > fromDay ? since : fromDay))) repo.remove('usageRecord', old.id);
     const clean = rows.filter((r) => r.date && r.date >= fromDay && (r.inputTokens || r.outputTokens || r.credits || r.activeUsers || r.cost));
     for (const r of clean) {
       repo.insert('usageRecord', {
@@ -273,7 +291,8 @@ export async function syncConnector(c, { days = 30, actor } = {}) {
     return { inserted: clean.length, seats, from: fromDay, to: isoDay(to) };
   } catch (e) {
     db.update('aiConnector', c.id, { lastSyncAt: nowIso(), lastStatus: 'error', lastError: String(e.message || e).slice(0, 500) });
-    throw Object.assign(new Error(`Sync failed: ${e.message}`), { status: 502 });
+    // 424 keeps the provider's reason visible in production, where 5xx messages are masked.
+    throw Object.assign(new Error(`Sync failed: ${e.message}`), { status: 424 });
   }
 }
 

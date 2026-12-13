@@ -3,6 +3,7 @@ import { Plus, ArrowLeft, Send, Copy, Download, Pencil, Trash2, Bot, ExternalLin
 import { api } from '../api.js';
 import { useApp, useApi } from '../context/AppContext.jsx';
 import { Card, Button, Modal, Field, Input, Textarea, Select, Badge, Loading, ErrorBox, Empty, PageHeader, Tabs, cx } from '../components/ui.jsx';
+import SignInButton, { AuthChoice } from '../components/SignInButton.jsx';
 import { STARTERS, TONES, DESTINATIONS } from '../flows/agentKit.js';
 
 function AgentForm({ initial, models, onSaved }) {
@@ -178,9 +179,10 @@ function Publish({ agent }) {
 
 function ModelForm({ providers, initial, onDone }) {
   const { projectId, notify } = useApp();
-  const [f, setF] = useState(() => ({ provider: 'anthropic', model: providers.anthropic.models[0], name: '', endpoint: '', ...initial, apiKey: '' }));
+  const [f, setF] = useState(() => ({ provider: 'anthropic', model: providers.anthropic.models[0], name: '', endpoint: '', project: '', authMode: 'key', ...initial, apiKey: '', oauthHandoff: null }));
   const [error, setError] = useState(null);
   const def = providers[f.provider];
+  const signIn = !!def.signIn && f.authMode === 'signin';
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
   const submit = async (e) => {
     e.preventDefault(); setError(null);
@@ -194,7 +196,7 @@ function ModelForm({ providers, initial, onDone }) {
     <form onSubmit={submit} className="space-y-3">
       {!initial && (
         <Field label="Provider">
-          <Select value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value, model: providers[e.target.value].models?.[0] || '' })} options={Object.entries(providers).map(([value, p]) => ({ value, label: p.label }))} />
+          <Select value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value, model: providers[e.target.value].models?.[0] || '', oauthHandoff: null })} options={Object.entries(providers).map(([value, p]) => ({ value, label: p.label }))} />
         </Field>
       )}
       <p className="text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2">{def.help} Usage is billed to that account.</p>
@@ -202,9 +204,18 @@ function ModelForm({ providers, initial, onDone }) {
         {def.models ? <Select value={f.model} onChange={set('model')} options={def.models} /> : <Input required value={f.model} onChange={set('model')} />}
       </Field>
       {def.needsEndpoint && <Field label="Endpoint"><Input required value={f.endpoint || ''} onChange={set('endpoint')} placeholder="https://your-resource.openai.azure.com" /></Field>}
-      <Field label="API key" hint={initial?.keyHint ? `Saved (${initial.keyHint}). Leave blank to keep it.` : 'Encrypted, and never shown again.'}>
-        <Input type="password" autoComplete="off" required={!initial} value={f.apiKey} onChange={set('apiKey')} />
-      </Field>
+      {def.signIn && <AuthChoice value={f.authMode} onChange={(authMode) => setF((s) => ({ ...s, authMode }))} />}
+      {signIn ? (
+        <>
+          <SignInButton key={def.signIn} purpose={def.signIn} signedInAs={initial?.signedInAs} onDone={(oauthHandoff) => setF((s) => ({ ...s, oauthHandoff }))} />
+          <p className="text-xs text-amber-800">Everyone's chats with this model run under your account and its access.</p>
+          {f.provider === 'gemini' && <Field label="Google Cloud project ID (optional)" hint="Fill this in if Google asks for a project."><Input value={f.project || ''} onChange={set('project')} /></Field>}
+        </>
+      ) : (
+        <Field label="API key" hint={initial?.keyHint ? `Saved (${initial.keyHint}). Leave blank to keep it.` : 'Encrypted, and never shown again.'}>
+          <Input type="password" autoComplete="off" required={!initial?.keyHint} value={f.apiKey} onChange={set('apiKey')} />
+        </Field>
+      )}
       <Field label="Display name (optional)"><Input value={f.name} onChange={set('name')} /></Field>
       <ErrorBox error={error} />
       <div className="flex justify-end"><Button type="submit">Save</Button></div>
@@ -230,7 +241,7 @@ function Models({ data, reload }) {
       <ul className="divide-y divide-slate-100">
         {data.models.map((m) => (
           <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <div className="text-sm"><span className="font-medium">{m.name}</span><span className="text-xs text-slate-500 ml-2">key {m.keyHint}</span></div>
+            <div className="text-sm"><span className="font-medium">{m.name}</span><span className="text-xs text-slate-500 ml-2">{m.signedInAs ? `signed in as ${m.signedInAs}` : `key ${m.keyHint}`}</span></div>
             <div className="flex gap-1">
               <Button size="sm" variant="secondary" icon={PlugZap} disabled={busy === m.id} onClick={() => test(m)}>{busy === m.id ? 'Testing…' : 'Test'}</Button>
               <Button size="sm" variant="ghost" icon={Pencil} aria-label={`Edit ${m.name}`} onClick={() => setModal(m)} />

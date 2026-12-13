@@ -1,7 +1,9 @@
 // AI models an enterprise connects so that agents built on the platform can be chatted with.
 // These are inference API keys, separate from the read-only admin keys used by the usage connectors.
 import Anthropic from '@anthropic-ai/sdk';
+import { db } from '../db/store.js';
 import { decryptSecret } from './secrets.js';
+import { accessToken } from './oauth.js';
 
 export const AGENT_PROVIDERS = {
   anthropic: {
@@ -11,10 +13,10 @@ export const AGENT_PROVIDERS = {
   },
   openai: { label: 'ChatGPT models (OpenAI)', modelHint: 'Model name as shown in your OpenAI account', help: 'platform.openai.com → API keys → Create new secret key.' },
   azure_openai: {
-    label: 'Azure OpenAI (Microsoft)', modelHint: 'Deployment name', needsEndpoint: true,
-    help: 'Azure portal → your Azure OpenAI resource → Keys and Endpoint.',
+    label: 'Azure OpenAI (Microsoft)', modelHint: 'Deployment name', needsEndpoint: true, signIn: 'azure_openai_chat',
+    help: 'Azure portal → your Azure OpenAI resource → Keys and Endpoint. To sign in instead, your account needs the "Cognitive Services OpenAI User" role on that resource.',
   },
-  gemini: { label: 'Gemini (Google)', modelHint: 'Model name as shown in Google AI Studio', help: 'aistudio.google.com → Get API key.' },
+  gemini: { label: 'Gemini (Google)', modelHint: 'Model name as shown in Google AI Studio', signIn: 'gemini_chat', help: 'aistudio.google.com → Get API key, or sign in with a Google account that can use the Gemini API.' },
 };
 
 const MAX_TOKENS = 16000;
@@ -62,10 +64,10 @@ async function openAiStyle(url, headers, model, system, messages, label) {
   return json.choices?.[0]?.message?.content || '';
 }
 
-async function gemini({ model }, apiKey, system, messages) {
+async function gemini({ model, project }, auth, system, messages) {
   const json = await postJson(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    { 'x-goog-api-key': apiKey },
+    auth.token ? { authorization: `Bearer ${auth.token}`, ...(project ? { 'x-goog-user-project': project } : {}) } : { 'x-goog-api-key': auth.key },
     {
       systemInstruction: { parts: [{ text: system }] },
       contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
@@ -78,12 +80,15 @@ async function gemini({ model }, apiKey, system, messages) {
 
 /** One reply from the connected model. messages = [{ role: 'user' | 'assistant', content }] */
 export async function complete(connection, system, messages) {
-  const apiKey = decryptSecret(connection.secret);
+  const auth = connection.oauth
+    ? { token: await accessToken(connection.oauth, (oauth) => { db.update('agentModel', connection.id, { oauth }); }) }
+    : { key: decryptSecret(connection.secret) };
+  const apiKey = auth.key;
   let text;
   if (connection.provider === 'anthropic') text = await claude(connection, apiKey, system, messages);
   else if (connection.provider === 'openai') text = await openAiStyle('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${apiKey}` }, connection.model, system, messages, 'OpenAI');
-  else if (connection.provider === 'azure_openai') text = await openAiStyle(`${connection.endpoint}/openai/v1/chat/completions`, { 'api-key': apiKey }, connection.model, system, messages, 'Azure OpenAI');
-  else if (connection.provider === 'gemini') text = await gemini(connection, apiKey, system, messages);
+  else if (connection.provider === 'azure_openai') text = await openAiStyle(`${connection.endpoint}/openai/v1/chat/completions`, auth.token ? { authorization: `Bearer ${auth.token}` } : { 'api-key': apiKey }, connection.model, system, messages, 'Azure OpenAI');
+  else if (connection.provider === 'gemini') text = await gemini(connection, auth, system, messages);
   else throw fail('Unknown AI provider');
   return text || 'The model returned an empty answer.';
 }
