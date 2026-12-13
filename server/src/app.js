@@ -1,6 +1,7 @@
 // Express application (shared by the local dev server and the Cloud Function).
 import express from 'express';
-import { initDb, flushPending, USE_FIRESTORE } from './db/store.js';
+import { initDb, flushPending, storageStatus, USE_FIRESTORE } from './db/store.js';
+import { storage } from './routes/storage.js';
 import { bootstrap } from './db/bootstrap.js';
 import { authenticate } from './middleware/context.js';
 import { publicMeta, meta } from './routes/meta.js';
@@ -58,7 +59,19 @@ export function createApp() {
     res.end = (...args) => {
       if (flushed) return end(...args);
       flushed = true;
-      flushPending().catch((e) => console.error('Persist failed', e)).finally(() => end(...args));
+      const tenantId = req.ctx?.tenantId || req.originalUrl.match(/^\/api\/tenants\/([^/?]+)/)?.[1] || req.user?.tenantId;
+      flushPending(tenantId).catch((e) => console.error('Persist failed', e)).finally(() => {
+        // Do not report success when the enterprise's own database refused the change.
+        if (req.method !== 'GET' && res.statusCode < 300 && !res.headersSent && tenantId && storageStatus(tenantId).status === 'failing') {
+          const body = JSON.stringify({ error: 'Your enterprise database did not accept this change. It is being retried; check Enterprise Setup → Data storage.' });
+          res.statusCode = 503;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Content-Length', Buffer.byteLength(body));
+          res.removeHeader('ETag');
+          return end(body);
+        }
+        return end(...args);
+      });
       return res;
     };
     next();
@@ -70,7 +83,7 @@ export function createApp() {
   app.use('/api', publicMeta, sso, oauthCallback); // the provider redirects the browser to the callback
   app.use('/api/inbound', inbound); // API-key auth (Power Automate)
   app.use('/api', meta);
-  app.use('/api', authenticate, org, entities, timeline, assessments, videos, analytics, integrations, aiConnectors, agents, oauth);
+  app.use('/api', authenticate, org, entities, timeline, assessments, videos, analytics, integrations, aiConnectors, agents, oauth, storage);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
   // eslint-disable-next-line no-unused-vars

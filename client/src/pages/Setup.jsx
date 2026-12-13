@@ -5,6 +5,7 @@ import { useApp, useApi } from '../context/AppContext.jsx';
 import { Card, Table, Button, Modal, Field, Input, Select, Textarea, Badge, Loading, ErrorBox, PageHeader, Tabs } from '../components/ui.jsx';
 import { SsoPanel, PlatformAdminsPanel, EnterprisesPanel } from '../components/AdminPanels.jsx';
 import { FieldsManager, ConfirmDelete, RolesPanel, CustomBaselines, customInputs, splitCustom, customColumns } from '../components/SetupExtras.jsx';
+import DataStorage from '../components/DataStorage.jsx';
 
 function QuickForm({ fields, onSubmit, submitLabel = 'Create' }) {
   const [v, setV] = useState(() => Object.fromEntries(fields.map((f) => [f.key, f.default ?? (f.multi ? [] : '')])));
@@ -148,10 +149,12 @@ export default function Setup() {
         { key: 'baseline', label: 'Baseline' },
         ...(canSetup ? [{ key: 'sso', label: 'Identity & SSO' }] : []),
         ...(data.canManageSettings ? [{ key: 'roles', label: 'Roles & permissions' }] : []),
+        ...(data.canManageSettings ? [{ key: 'storage', label: 'Data storage' }] : []),
         ...(isPlatformAdmin ? [{ key: 'enterprises', label: 'All enterprises', count: me.tenants.length }, { key: 'admins', label: 'Platform admins' }] : []),
       ]} />
 
       {tab === 'sso' && canSetup && <SsoPanel key={JSON.stringify(data.sso)} tenantId={tenantId} data={data} onSaved={reload} />}
+      {tab === 'storage' && data.canManageSettings && <DataStorage key={tenantId} tenantId={tenantId} onChanged={() => { reload(); refresh(); }} />}
       {tab === 'enterprises' && isPlatformAdmin && <EnterprisesPanel />}
       {tab === 'admins' && isPlatformAdmin && <PlatformAdminsPanel />}
       {tab === 'roles' && data.canManageSettings && <RolesPanel key={tenantId} tenantId={tenantId} data={data} onSaved={() => { reload(); refresh(); }} />}

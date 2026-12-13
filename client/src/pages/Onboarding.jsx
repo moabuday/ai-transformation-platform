@@ -4,6 +4,7 @@ import { Building2, FolderPlus, Sparkles, LogOut, CheckCircle2 } from 'lucide-re
 import { api } from '../api.js';
 import { useApp } from '../context/AppContext.jsx';
 import { Card, Button, Field, Input, Select, Textarea, ErrorBox } from '../components/ui.jsx';
+import DataStorage from '../components/DataStorage.jsx';
 
 export default function Onboarding() {
   const { me, reloadMe, signOut, notify } = useApp();
@@ -67,6 +68,11 @@ export default function Onboarding() {
               <div className="sm:col-span-3 flex justify-end"><Button type="submit" disabled={busy}>Onboard enterprise</Button></div>
             </form>
           </Card>
+        )}
+
+        {/* Chosen before the first project, so nothing has to be moved later. */}
+        {['platform_admin', 'enterprise_admin'].includes(u.role) && (p.tenantId || u.tenantId) && (
+          <DataStorage key={p.tenantId || u.tenantId} tenantId={p.tenantId || u.tenantId} onChanged={reloadMe} />
         )}
 
         {canCreateProject && (
