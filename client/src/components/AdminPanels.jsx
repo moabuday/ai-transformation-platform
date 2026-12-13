@@ -174,6 +174,7 @@ export function EnterprisesPanel() {
         ]} onSubmit={async (v) => { await api('/tenants', { method: 'POST', body: v }); notify(`${v.name} onboarded`); close(); reload(); reloadMe(); }} />}
         {modal?.kind === 'edit' && <Form submitLabel="Save" fields={[
           { key: 'name', label: 'Enterprise name', required: true, wide: true, default: modal.tenant.name }, { key: 'industry', label: 'Industry', default: modal.tenant.industry || '' }, { key: 'region', label: 'Region', default: modal.tenant.region || '' },
+          { key: 'videoFolderUrl', label: 'SharePoint folder for workflow videos (link)', type: 'url', wide: true, default: modal.tenant.videoFolderUrl || '' },
         ]} onSubmit={async (v) => { await api(`/tenants/${modal.tenant.id}`, { method: 'PATCH', body: v }); notify('Enterprise updated'); close(); reload(); reloadMe(); refresh(); }} />}
         {modal?.kind === 'admin' && <Form submitLabel="Add Enterprise Admin" fields={[{ key: 'name', label: 'Full name', required: true }, { key: 'email', label: 'Work email', type: 'email', required: true }, { key: 'title', label: 'Job title', default: 'Enterprise Admin', wide: true }]}
           onSubmit={async (v) => { await api(`/tenants/${modal.tenant.id}/users`, { method: 'POST', body: { ...v, role: 'enterprise_admin' } }); notify(`${v.email} is now an Enterprise Admin of ${modal.tenant.name}`); close(); reload(); }} />}

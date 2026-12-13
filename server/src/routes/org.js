@@ -74,6 +74,10 @@ org.patch('/tenants/:tenantId', (req, res) => {
   if (!isTenantAdmin(req.user)) throw new HttpError(403, 'Only Platform or Enterprise Admins can edit the enterprise');
   const patch = Object.fromEntries(['name', 'industry', 'region'].filter((k) => req.body?.[k] !== undefined).map((k) => [k, String(req.body[k] ?? '').trim()]));
   if (patch.name === '') throw new HttpError(400, 'name is required');
+  if (req.body?.videoFolderUrl !== undefined) {
+    patch.videoFolderUrl = String(req.body.videoFolderUrl ?? '').trim();
+    if (patch.videoFolderUrl && !/^https:\/\//i.test(patch.videoFolderUrl)) throw new HttpError(400, 'The video folder link must start with https://');
+  }
   const rec = db.update('tenant', t.id, patch);
   emit('tenant.updated', { tenantId: t.id, entity: 'tenant', record: { id: t.id, name: rec.name, industry: rec.industry, region: rec.region }, actor: actorOf(req) });
   res.json(safeTenant(rec));

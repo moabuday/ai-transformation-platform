@@ -8,7 +8,59 @@ const LINK_MODE = import.meta.env.VITE_VIDEO_MODE === 'link';
 import { useApp, useApi } from '../context/AppContext.jsx';
 import { Card, Button, Modal, Field, Input, Select, Textarea, Badge, StatusBadge, Loading, ErrorBox, PageHeader, Empty } from '../components/ui.jsx';
 
+/** A numbered step in the SharePoint sharing flow. */
+function Step({ n, title, children }) {
+  return (
+    <div className="flex gap-3">
+      <span className="w-6 h-6 shrink-0 rounded-full bg-indigo-600 text-white text-xs font-semibold grid place-items-center">{n}</span>
+      <div className="flex-1 min-w-0 space-y-2">
+        <div className="text-sm font-semibold text-slate-900">{title}</div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Link mode: record, put the file in the enterprise's SharePoint folder, paste its link. */
+function SharePointForm({ f, s, lookups, folderUrl, busy, err, onSubmit }) {
+  return (
+    <form onSubmit={onSubmit} className="space-y-5">
+      <Step n={1} title="Record your screen">
+        <p className="text-sm text-slate-600">On Windows 11 press <b>Win + Shift + R</b>, select the area, and save the recording. Please don't show passwords or customer details.</p>
+      </Step>
+      <Step n={2} title="Upload the file to SharePoint">
+        {folderUrl
+          ? <a href={folderUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 text-white px-3 py-2 text-sm font-medium hover:bg-indigo-700"><ExternalLink size={14} />Open SharePoint folder</a>
+          : <p className="text-sm text-amber-700">No folder link is set up yet. Ask your administrator to add it under Enterprise Setup → Edit enterprise.</p>}
+        <p className="text-sm text-slate-600">Drag your recording into the folder. Then select the file and choose <b>Copy link</b>.</p>
+      </Step>
+      <Step n={3} title="Paste the link and describe it">
+        <Field label="Video link *"><Input type="url" required placeholder="Paste the SharePoint link here" {...s('videoUrl')} /></Field>
+        <Field label="Title *"><Input required placeholder="e.g. Refund request handling" {...s('title')} /></Field>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <Field label="Business unit *"><Select required placeholder="—" options={lookups.businessUnit.map((b) => ({ value: b.id, label: b.name }))} {...s('buId')} /></Field>
+          <Field label="Process *"><Input required placeholder="e.g. Customer refunds" {...s('process')} /></Field>
+        </div>
+        {!lookups.businessUnit.length && <p className="text-sm text-amber-700">No business units yet. Ask your administrator to add one first.</p>}
+        <details className="rounded-lg border border-slate-200 px-3 py-2">
+          <summary className="cursor-pointer text-sm font-medium text-slate-700">More details (optional, helps estimate time saved)</summary>
+          <div className="grid sm:grid-cols-2 gap-3 pt-3">
+            <Field label="Minutes each time"><Input type="number" {...s('baselineMinutes')} /></Field>
+            <Field label="Times per month"><Input type="number" {...s('occurrencesPerMonth')} /></Field>
+            <Field label="How often"><Select options={['Daily', 'Weekly', 'Monthly', 'Per request']} {...s('frequency')} /></Field>
+            <Field label="Tools used"><Input placeholder="e.g. Excel, CRM" {...s('toolsUsed')} /></Field>
+            <Field label="What is slow or painful?" className="sm:col-span-2"><Textarea {...s('painPoints')} /></Field>
+          </div>
+        </details>
+      </Step>
+      <ErrorBox error={err} />
+      <div className="flex justify-end"><Button type="submit" disabled={busy} icon={Upload}>{busy ? 'Saving…' : 'Share video'}</Button></div>
+    </form>
+  );
+}
+
 function UploadForm({ onDone }) {
+  const { tenant } = useApp();
   const { projectId, project, lookups, notify } = useApp();
   const [f, setF] = useState({ title: '', buId: '', process: '', frequency: 'Daily', baselineMinutes: '', occurrencesPerMonth: '', toolsUsed: '', painPoints: '', videoUrl: '', analysisLink: '', analysisNotes: '' });
   const [file, setFile] = useState(null);
@@ -38,23 +90,20 @@ function UploadForm({ onDone }) {
         if (file) form.append('file', file);
         await api(`/projects/${projectId}/videos`, { method: 'POST', form });
       }
-      notify('Video uploaded - event sent for external analysis');
+      notify(LINK_MODE ? 'Video shared. Thank you!' : 'Video uploaded - event sent for external analysis');
       onDone();
     } catch (x) { setErr(x); } finally { setBusy(false); setProgress(null); }
   };
   const s = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
+  if (LINK_MODE) return <SharePointForm f={f} s={s} lookups={lookups} folderUrl={tenant?.videoFolderUrl} busy={busy} err={err} onSubmit={submit} />;
   return (
     <form onSubmit={submit} className="space-y-3">
-      {LINK_MODE ? (
-        <Field label="Video link *" hint="Link to the screen recording where it is stored (SharePoint, OneDrive, Stream, Google Drive, etc.)">
-          <Input type="url" required placeholder="https://" {...s('videoUrl')} />
-        </Field>
-      ) : <label className="flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 py-6 cursor-pointer hover:border-indigo-400 hover:bg-indigo-50/30">
+      <label className="flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 py-6 cursor-pointer hover:border-indigo-400 hover:bg-indigo-50/30">
         <Upload size={22} className="text-slate-400" />
         <span className="text-sm font-medium text-slate-700">{file ? file.name : 'Choose a screen recording (MP4, MOV, WEBM)'}</span>
         <span className="text-xs text-slate-400">{file ? `${(file.size / 1048576).toFixed(1)} MB` : 'Recorded outside the platform · upload only'}</span>
         <input type="file" accept="video/*" className="hidden" onChange={(e) => setFile(e.target.files[0] || null)} />
-      </label>}
+      </label>
       <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Title *" className="sm:col-span-2"><Input required {...s('title')} /></Field>
         <Field label="Business unit *"><Select required placeholder="—" options={lookups.businessUnit.map((b) => ({ value: b.id, label: b.name }))} {...s('buId')} /></Field>
@@ -134,17 +183,17 @@ export default function Videos() {
   const rows = data.rows.filter((v) => !bu || v.buId === bu);
   return (
     <div className="space-y-5">
-      <PageHeader title="Workflow videos" subtitle="Upload screen-recorded workflows created outside the platform, tag them, and link external analysis" phases={[2]}
+      <PageHeader title="Workflow videos" subtitle="Share screen recordings of how you work today, so we can find where AI can help" phases={[2]}
         actions={<>
           <Select className="w-48" value={bu} onChange={(e) => setBu(e.target.value)} placeholder="All business units" options={lookups.businessUnit.map((b) => ({ value: b.id, label: b.name }))} />
-          {canEdit && <Button icon={Upload} onClick={() => setOpen(true)}>Upload video</Button>}
+          {canEdit && <Button icon={Upload} onClick={() => setOpen(true)}>{LINK_MODE ? 'Share a video' : 'Upload video'}</Button>}
         </>} />
       <div className="flex items-start gap-2 rounded-lg bg-sky-50 border border-sky-100 px-3 py-2 text-xs text-sky-900">
         <Info size={14} className="shrink-0 mt-0.5" />
-        Upload-only: there is no in-app recording or built-in video analysis. Each upload emits <code>aitp.video.uploaded</code> so a Power Automate flow can route it to your external analysis process and write results back.
+        {LINK_MODE ? 'Videos stay in your company SharePoint. Here you only share the link and a short description.' : <>Upload-only: there is no in-app recording or built-in video analysis. Each upload emits <code>aitp.video.uploaded</code> so a Power Automate flow can route it to your external analysis process and write results back.</>}
       </div>
       {rows.length ? <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">{rows.map((v) => <VideoCard key={v.id} v={v} statuses={data.statuses} canEdit={canEdit} onSaved={reload} />)}</div> : <Card><Empty title="No videos uploaded yet" icon={Film} /></Card>}
-      <Modal open={open} onClose={() => setOpen(false)} title="Upload workflow video" wide>
+      <Modal open={open} onClose={() => setOpen(false)} title={LINK_MODE ? 'Share a workflow video' : 'Upload workflow video'} wide>
         {open && <UploadForm onDone={() => { setOpen(false); reload(); }} />}
       </Modal>
     </div>
