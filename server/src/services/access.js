@@ -18,6 +18,7 @@ const DEFAULT_ROLES = {
   videos: { contribute: withEnterpriseAdmin(MODULES.videos.edit) },
   usage: { manage: LEAD },
   integrations: { manage: LEAD },
+  agents: { contribute: ROLE_KEYS, manage: LEAD },
 };
 
 const tenantOf = (tenantId) => (tenantId ? db.get('tenant', tenantId) : null);

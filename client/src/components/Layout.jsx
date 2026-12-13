@@ -8,7 +8,7 @@ import { useApp } from '../context/AppContext.jsx';
 import { cx, Badge } from './ui.jsx';
 import { fmt } from '../api.js';
 
-export const ICONS = { LayoutDashboard, Building2, CalendarRange, ClipboardCheck, Video, Bot, ShieldCheck, TrendingUp, Target, Cpu, Users, RefreshCw, Webhook };
+export const ICONS = { LayoutDashboard, Building2, CalendarRange, ClipboardCheck, Video, Bot, ShieldCheck, TrendingUp, Target, Cpu, Users, RefreshCw, Webhook, Sparkles };
 
 function UserMenu() {
   const { user, signOut } = useApp();
