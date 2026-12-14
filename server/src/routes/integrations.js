@@ -7,6 +7,7 @@ import { db, uid, nowIso, scoped } from '../db/store.js';
 import { ENTITIES } from '../config/entities.js';
 import { HttpError, projectParam, requireAccess, actorOf, entityPermissions } from '../middleware/context.js';
 import { emit, EVENT_CATALOG, sign } from '../services/events.js';
+import { featureOn } from '../services/features.js';
 
 export const integrations = Router();
 integrations.param('projectId', projectParam);
@@ -74,6 +75,7 @@ inbound.use((req, _res, next) => {
   const h = (s) => crypto.createHash('sha256').update(String(s)).digest();
   const tenant = key && db.all('tenant').find((t) => t.apiKey && crypto.timingSafeEqual(h(t.apiKey), h(key)));
   if (!tenant) return next(new HttpError(401, 'Invalid x-aitp-api-key'));
+  if (!featureOn(tenant.id, 'integrations')) return next(new HttpError(403, 'Power Automate & API is not switched on for this organization'));
   req.tenant = tenant;
   next();
 });

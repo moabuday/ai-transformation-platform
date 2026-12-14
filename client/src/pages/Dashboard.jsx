@@ -6,17 +6,20 @@ import { fmt } from '../api.js';
 import { Card, Stat, Badge, Progress, StatusPill, Loading, ErrorBox, PageHeader, Table, kpiStatusColor, cx } from '../components/ui.jsx';
 import { ChartBox, SERIES, colorFor, tooltip, legend, axisProps, barRadius } from '../components/charts.jsx';
 
-function MyWork({ my }) {
+function MyWork({ my, on }) {
+  if (!on('timeline') && !on('assessments')) return null;
   return (
     <Card title="My work" subtitle="Tasks, assessments and issues assigned to you or your role">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-        <Mini label="Open tasks" value={my.openTasks} />
-        <Mini label="Overdue" value={my.overdueTasks} warn={my.overdueTasks > 0} />
-        <Mini label="Date changes to review" value={my.flaggedTasks} warn={my.flaggedTasks > 0} />
-        <Mini label="Pending assessments" value={my.pendingAssessments.length} warn={my.pendingAssessments.length > 0} />
+        {on('timeline') && <>
+          <Mini label="Open tasks" value={my.openTasks} />
+          <Mini label="Overdue" value={my.overdueTasks} warn={my.overdueTasks > 0} />
+          <Mini label="Date changes to review" value={my.flaggedTasks} warn={my.flaggedTasks > 0} />
+        </>}
+        {on('assessments') && <Mini label="Pending assessments" value={my.pendingAssessments.length} warn={my.pendingAssessments.length > 0} />}
       </div>
       <div className="grid md:grid-cols-2 gap-4">
-        <div>
+        {on('timeline') && <div>
           <div className="text-xs font-medium text-slate-500 mb-1.5">Next tasks</div>
           {my.nextTasks.length ? my.nextTasks.map((t) => (
             <Link to="/timeline" key={t.id} className="flex items-center gap-2 py-1.5 text-sm hover:text-indigo-700">
@@ -25,8 +28,8 @@ function MyWork({ my }) {
               <span className="text-xs text-slate-500">{fmt.dateShort(t.dueDate)}</span>
             </Link>
           )) : <div className="text-sm text-slate-400">No open tasks 🎉</div>}
-        </div>
-        <div>
+        </div>}
+        {on('assessments') && <div>
           <div className="text-xs font-medium text-slate-500 mb-1.5">Assessments waiting for you</div>
           {my.pendingAssessments.length ? my.pendingAssessments.map((a) => (
             <Link to="/assessments" key={a.id} className="flex items-center gap-2 py-1.5 text-sm hover:text-indigo-700">
@@ -35,7 +38,7 @@ function MyWork({ my }) {
               <span className="text-xs text-slate-500">{a.dueDate ? `due ${fmt.dateShort(a.dueDate)}` : ''}</span>
             </Link>
           )) : <div className="text-sm text-slate-400">All caught up</div>}
-        </div>
+        </div>}
       </div>
     </Card>
   );
@@ -66,8 +69,9 @@ function StatusBars({ title, icon: Icon, counts, order }) {
 
 function Portfolio({ tenantId }) {
   const { data } = useApi(`/tenants/${tenantId}/portfolio`);
-  const { setProjectId, projectId } = useApp();
+  const { setProjectId, projectId, tenant } = useApp();
   if (!data || data.length < 2) return null;
+  const needs = { readiness: 'assessments', netValuePerMonth: 'roi', tokens30d: 'usage', utilizationRate: 'usage', overdueTasks: 'timeline', openIssues: 'adoption' };
   return (
     <Card title="Enterprise portfolio" subtitle="All parallel projects in this enterprise (isolated data, aggregated view)">
       <Table dense rows={data} onRowClick={(r) => setProjectId(r.id)} columns={[
@@ -79,7 +83,7 @@ function Portfolio({ tenantId }) {
         { key: 'utilizationRate', label: 'Active / licensed', right: true, render: (r) => fmt.pct(r.utilizationRate) },
         { key: 'overdueTasks', label: 'Overdue · flagged', right: true, render: (r) => `${r.overdueTasks} · ${r.flaggedTasks}` },
         { key: 'openIssues', label: 'Open issues', right: true },
-      ]} />
+      ].filter((c) => tenant.features?.[needs[c.key]] !== false)} />
     </Card>
   );
 }
@@ -90,14 +94,15 @@ export default function Dashboard() {
   if (loading && !d) return <Loading />;
   if (error) return <ErrorBox error={error} />;
   const has = (s) => d.sections.includes(s);
+  const on = (feature) => tenant.features?.[feature] !== false;
   const dimLabel = Object.fromEntries(meta.dimensions.map((x) => [x.key, x.label.split(/[ ,&]/)[0]]));
 
   return (
     <div className="space-y-5">
-      <PageHeader title={`${project.name}`} subtitle={`${tenant.name} · ${project.description}`}
+      <PageHeader title={`${project.name}`} subtitle={[tenant.name, project.description].filter(Boolean).join(' · ')}
         actions={<span className="text-xs text-slate-500">Viewing as <b>{user.roleLabel}</b> · {d.sections.length} dashboard sections</span>} />
 
-      <MyWork my={d.my} />
+      <MyWork my={d.my} on={on} />
 
       {user.fullVisibility && <Portfolio tenantId={project.tenantId} />}
 
@@ -112,7 +117,7 @@ export default function Dashboard() {
       )}
 
       <div className="grid lg:grid-cols-3 gap-5">
-        <Card title="Timeline & task sync health" subtitle={`${d.timeline.total} tasks in your scope`} className="lg:col-span-1"
+        {has('timeline') && <Card title="Timeline & task sync health" subtitle={`${d.timeline.total} tasks in your scope`} className="lg:col-span-1"
           actions={<Link to="/timeline" className="text-xs text-indigo-600 hover:underline">Open timeline</Link>}>
           <div className="flex items-end gap-3 mb-3">
             <div className="text-3xl font-semibold tabular">{d.timeline.healthPct}%</div>
@@ -140,7 +145,7 @@ export default function Dashboard() {
               ))}
             </div>
           )}
-        </Card>
+        </Card>}
 
         {has('readiness') && (
           <Card title="Readiness & assessment completion" className="lg:col-span-2"
@@ -164,11 +169,11 @@ export default function Dashboard() {
         {has('pipeline') && (
           <Card title="Video & recommendation pipeline" className={has('readiness') ? 'lg:col-span-3' : 'lg:col-span-2'}
             subtitle={`${fmt.num(d.pipeline.baselineHoursInVideos)} baseline hours/month captured in uploaded workflow videos`}
-            actions={<Link to="/pipeline" className="text-xs text-indigo-600 hover:underline">Pipeline</Link>}>
+            actions={on('pipeline') && <Link to="/pipeline" className="text-xs text-indigo-600 hover:underline">Pipeline</Link>}>
             <div className="grid md:grid-cols-3 gap-6">
-              <StatusBars title="Workflow videos" icon={Video} counts={d.pipeline.videosByStatus} order={['Uploaded', 'Analysis Requested', 'Analyzed', 'Recommendations Logged', 'Archived']} />
-              <StatusBars title="Copilot / AI quick wins" icon={Lightbulb} counts={d.pipeline.quickWinsByStatus} order={['Proposed', 'Prioritized', 'In Progress', 'Delivered', 'Rejected']} />
-              <StatusBars title="Proposed agents" icon={Bot} counts={d.pipeline.agentsByStatus} order={['Draft', 'Under Review', 'Prioritized', 'Approved for Design', 'In Build', 'Deployed', 'Deferred']} />
+              {on('videos') && <StatusBars title="Workflow videos" icon={Video} counts={d.pipeline.videosByStatus} order={['Uploaded', 'Analysis Requested', 'Analyzed', 'Recommendations Logged', 'Archived']} />}
+              {on('pipeline') && <StatusBars title="Copilot / AI quick wins" icon={Lightbulb} counts={d.pipeline.quickWinsByStatus} order={['Proposed', 'Prioritized', 'In Progress', 'Delivered', 'Rejected']} />}
+              {on('pipeline') && <StatusBars title="Proposed agents" icon={Bot} counts={d.pipeline.agentsByStatus} order={['Draft', 'Under Review', 'Prioritized', 'Approved for Design', 'In Build', 'Deployed', 'Deferred']} />}
             </div>
           </Card>
         )}
@@ -201,7 +206,7 @@ export default function Dashboard() {
               ['Process spend / mo', fmt.moneyCompact(d.roi.baseline.spendPerMonth), fmt.moneyCompact(d.roi.current.processSpendPerMonth)],
               ['AI spend / mo', '–', fmt.moneyCompact(d.roi.current.aiSpend.total)],
               ...(d.roi.custom?.items || []).map((m) => [m.unit ? `${m.label} (${m.unit})` : m.label, fmt.num(m.baseline, 1), m.current == null ? '–' : fmt.num(m.current, 1)]),
-            ].map(([l, a, b]) => (
+            ].filter(([l]) => (l !== 'Readiness' || on('assessments')) && (l !== 'AI spend / mo' || on('usage'))).map(([l, a, b]) => (
               <div key={l} className="flex items-center text-sm py-1.5 border-b border-slate-50 last:border-0">
                 <span className="flex-1 text-slate-600">{l}</span>
                 <span className="tabular text-slate-400 w-20 text-right">{a}</span>

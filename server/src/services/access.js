@@ -2,6 +2,7 @@
 // and custom fields. Everything here is stored on the tenant record.
 import { db } from '../db/store.js';
 import { ROLES, ROLE_KEYS, MODULES, canViewModule, withEnterpriseAdmin } from '../config/roles.js';
+import { featureOn } from './features.js';
 
 export const LEVELS = ['default', 'none', 'view', 'contribute', 'manage'];
 /** Admin roles can never be restricted, so an enterprise cannot lock itself out. */
@@ -38,6 +39,7 @@ export const levelFor = (tenantId, role, moduleKey) => roleConfig(tenantId, role
 export const roleLabel = (tenantId, role) => roleConfig(tenantId, role)?.label || ROLES[role]?.label || role;
 
 export function canView(tenantId, role, moduleKey, phase) {
+  if (!featureOn(tenantId, moduleKey)) return false;
   const level = levelFor(tenantId, role, moduleKey);
   if (level === 'default') return canViewModule(baseRole(tenantId, role), moduleKey, phase);
   return level !== 'none';
@@ -45,6 +47,7 @@ export function canView(tenantId, role, moduleKey, phase) {
 
 /** action: 'contribute' (add records) or 'manage' (change them). */
 export function can(tenantId, role, moduleKey, action, defaultRoles = DEFAULT_ROLES[moduleKey]?.[action] || []) {
+  if (!featureOn(tenantId, moduleKey)) return false;
   const level = levelFor(tenantId, role, moduleKey);
   if (level === 'default') return defaultRoles.includes(baseRole(tenantId, role));
   return LEVELS.indexOf(level) >= LEVELS.indexOf(action);

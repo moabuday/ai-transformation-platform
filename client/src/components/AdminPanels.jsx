@@ -4,6 +4,7 @@ import { Plus, KeyRound, ShieldCheck, Copy, Building2 } from 'lucide-react';
 import { api, fmt } from '../api.js';
 import { useApp, useApi } from '../context/AppContext.jsx';
 import { Card, Table, Button, Modal, Field, Input, Select, Badge, Loading, ErrorBox } from './ui.jsx';
+import { usePackageField } from './FeaturePanels.jsx';
 
 const Check = ({ checked, onChange, children, disabled }) => (
   <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={!!checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /><span>{children}</span></label>
@@ -153,6 +154,7 @@ export function EnterprisesPanel() {
   const { notify, reloadMe, refresh } = useApp();
   const { data, error, loading, reload } = useApi('/tenants');
   const [modal, setModal] = useState(null); // { kind: 'admin'|'project'|'tenant'|'edit', tenant }
+  const packageField = usePackageField();
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox error={error} />;
   const close = () => setModal(null);
@@ -168,7 +170,7 @@ export function EnterprisesPanel() {
       ]} />
       <Modal open={!!modal} onClose={close} wide title={modal?.kind === 'tenant' ? 'Onboard a new enterprise' : modal?.kind === 'edit' ? `Edit enterprise · ${modal.tenant.name}` : modal?.kind === 'admin' ? `Add Enterprise Admin · ${modal.tenant.name}` : `Create project · ${modal?.tenant?.name}`}>
         {modal?.kind === 'tenant' && <Form submitLabel="Onboard" fields={[
-          { key: 'name', label: 'Enterprise name', required: true, wide: true }, { key: 'industry', label: 'Industry' }, { key: 'region', label: 'Region' },
+          { key: 'name', label: 'Enterprise name', required: true, wide: true }, { key: 'industry', label: 'Industry' }, { key: 'region', label: 'Region' }, packageField,
           { key: 'adminName', label: 'Enterprise Admin name' }, { key: 'adminEmail', label: 'Enterprise Admin email', type: 'email', hint: 'Manages this enterprise\'s users, SSO and setup' },
           { key: 'leadName', label: 'AI Transformation Lead name (optional)' }, { key: 'leadEmail', label: 'Lead email (optional)', type: 'email' },
         ]} onSubmit={async (v) => { await api('/tenants', { method: 'POST', body: v }); notify(`${v.name} onboarded`); close(); reload(); reloadMe(); }} />}

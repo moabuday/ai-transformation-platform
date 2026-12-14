@@ -7,6 +7,7 @@ import { DIMENSIONS, STAKEHOLDER_GROUPS, QUESTION_BANK } from '../config/assessm
 import { METRIC_CATALOG } from '../services/metrics.js';
 import { EVENT_CATALOG } from '../services/events.js';
 import { authenticate, canAccessProject } from '../middleware/context.js';
+import { featuresOf } from '../services/features.js';
 
 export const publicMeta = Router();
 export const meta = Router();
@@ -46,7 +47,7 @@ meta.get('/me', (req, res) => {
   const projects = db.where('project', (p) => tenants.some((t) => t.id === p.tenantId) && canAccessProject(u, p));
   res.json({
     user: { ...u, roleLabel: roleLabel(u.tenantId, userRole(u)), fullVisibility: !!ROLES[u.role].fullVisibility, crossTenant: !!ROLES[u.role].crossTenant },
-    tenants: tenants.map(({ apiKey, ...t }) => t),
+    tenants: tenants.map(({ apiKey, ...t }) => ({ ...t, features: featuresOf(t) })),
     projects: projects.map((p) => ({ id: p.id, tenantId: p.tenantId, name: p.name, currentPhase: p.currentPhase, status: p.status })),
   });
 });

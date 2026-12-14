@@ -6,6 +6,7 @@ import { Card, Table, Button, Modal, Field, Input, Select, Textarea, Badge, Load
 import { SsoPanel, PlatformAdminsPanel, EnterprisesPanel } from '../components/AdminPanels.jsx';
 import { FieldsManager, ConfirmDelete, RolesPanel, CustomBaselines, customInputs, splitCustom, customColumns } from '../components/SetupExtras.jsx';
 import DataStorage from '../components/DataStorage.jsx';
+import { FeaturesPanel, usePackageField } from '../components/FeaturePanels.jsx';
 
 function QuickForm({ fields, onSubmit, submitLabel = 'Create' }) {
   const [v, setV] = useState(() => Object.fromEntries(fields.map((f) => [f.key, f.default ?? (f.multi ? [] : '')])));
@@ -45,6 +46,7 @@ export default function Setup() {
   const canSetup = !!access.setup?.manage;
   const isPlatformAdmin = user.role === 'platform_admin';
   const canComm = !!access.setup?.contribute;
+  const packageField = usePackageField();
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox error={error} />;
 
@@ -57,6 +59,7 @@ export default function Setup() {
     notify('Project scope updated'); refresh(); reload();
   };
   const defs = data.customFields || {};
+  const features = data.tenant.features || {}; // what this enterprise's package includes
   const saveUser = async (form) => {
     const v = splitCustom(form);
     await api(`/tenants/${tenantId}/users/${editUser.id}`, { method: 'PATCH', body: { ...v, disabled: v.disabled === 'yes' } });
@@ -68,8 +71,8 @@ export default function Setup() {
 
   const canEditTenant = ['platform_admin', 'enterprise_admin'].includes(user.role);
   const FORMS = {
-    editTenant: { title: 'Edit enterprise', fields: [{ key: 'name', label: 'Enterprise name', required: true, wide: true, default: data.tenant.name }, { key: 'industry', label: 'Industry', default: data.tenant.industry || '' }, { key: 'region', label: 'Region', default: data.tenant.region || '' }, { key: 'videoFolderUrl', label: 'SharePoint folder for workflow videos (link)', type: 'url', wide: true, default: data.tenant.videoFolderUrl || '' }], submitLabel: 'Save', submit: async (v) => { await api(`/tenants/${tenantId}`, { method: 'PATCH', body: v }); done('Enterprise updated'); reloadMe(); } },
-    tenant: { title: 'Onboard a new enterprise', fields: [{ key: 'name', label: 'Enterprise name', required: true }, { key: 'industry', label: 'Industry' }, { key: 'region', label: 'Region' }, { key: 'adminName', label: 'Enterprise Admin name' }, { key: 'adminEmail', label: 'Enterprise Admin email (manages users & SSO)', type: 'email' }, { key: 'leadName', label: 'AI Transformation Lead name' }, { key: 'leadEmail', label: 'Lead email (can sign in)', type: 'email' }], submit: async (v) => { await api('/tenants', { method: 'POST', body: v }); done('Enterprise onboarded - create its first project next'); reloadMe(); } },
+    editTenant: { title: 'Edit enterprise', fields: [{ key: 'name', label: 'Enterprise name', required: true, wide: true, default: data.tenant.name }, { key: 'industry', label: 'Industry', default: data.tenant.industry || '' }, { key: 'region', label: 'Region', default: data.tenant.region || '' }, ...(features.videos === false ? [] : [{ key: 'videoFolderUrl', label: 'SharePoint folder for workflow videos (link)', type: 'url', wide: true, default: data.tenant.videoFolderUrl || '' }])], submitLabel: 'Save', submit: async (v) => { await api(`/tenants/${tenantId}`, { method: 'PATCH', body: v }); done('Enterprise updated'); reloadMe(); } },
+    tenant: { title: 'Onboard a new enterprise', fields: [{ key: 'name', label: 'Enterprise name', required: true }, { key: 'industry', label: 'Industry' }, { key: 'region', label: 'Region' }, packageField, { key: 'adminName', label: 'Enterprise Admin name' }, { key: 'adminEmail', label: 'Enterprise Admin email (manages users & SSO)', type: 'email' }, { key: 'leadName', label: 'AI Transformation Lead name' }, { key: 'leadEmail', label: 'Lead email (can sign in)', type: 'email' }], submit: async (v) => { await api('/tenants', { method: 'POST', body: v }); done('Enterprise onboarded - create its first project next'); reloadMe(); } },
     bu: { title: 'Add business / sub-unit', fields: [{ key: 'name', label: 'Name', required: true }, { key: 'code', label: 'Code' }, { key: 'headName', label: 'BU head' }, { key: 'headcount', label: 'Headcount', type: 'number' }, { key: 'parentBuId', label: 'Parent unit', options: buOpts }, ...customInputs(defs.businessUnit)], submit: post('business-units') },
     ts: { title: 'Configure AI tech stack', fields: [{ key: 'name', label: 'Name (e.g. Microsoft 365 Copilot)', required: true }, { key: 'vendor', label: 'Vendor' }, { key: 'category', label: 'Category', options: ['Assistant', 'Agent Platform', 'Model Platform', 'Assistant / Agents', 'Custom Tool'], default: 'Assistant' }, ...customInputs(defs.techStack)], submit: post('tech-stacks') },
     user: { title: 'Add user', fields: [{ key: 'name', label: 'Full name', required: true }, { key: 'email', label: 'Email / UPN', type: 'email', required: true }, { key: 'role', label: 'Role', options: roleOpts, required: true, default: 'end_user' }, { key: 'title', label: 'Job title' }, { key: 'buId', label: 'Business unit', options: buOpts }, { key: 'projectIds', label: 'Projects (non-leadership roles)', multi: true, wide: true, options: data.projects.map((p) => ({ value: p.id, label: p.name })) }, ...customInputs(defs.user)], submit: post('users') },
@@ -147,17 +150,18 @@ export default function Setup() {
         { key: 'projects', label: 'Projects', count: data.projects.length },
         { key: 'communities', label: 'Communities (this project)', count: comms.data?.length },
         { key: 'baseline', label: 'Baseline' },
-        ...(canSetup ? [{ key: 'sso', label: 'Identity & SSO' }] : []),
-        ...(data.canManageSettings ? [{ key: 'roles', label: 'Roles & permissions' }] : []),
-        ...(data.canManageSettings ? [{ key: 'storage', label: 'Data storage' }] : []),
-        ...(isPlatformAdmin ? [{ key: 'enterprises', label: 'All enterprises', count: me.tenants.length }, { key: 'admins', label: 'Platform admins' }] : []),
+        ...(canSetup && features.sso ? [{ key: 'sso', label: 'Identity & SSO' }] : []),
+        ...(data.canManageSettings && features.customRoles ? [{ key: 'roles', label: 'Roles & permissions' }] : []),
+        ...(data.canManageSettings && features.externalStorage ? [{ key: 'storage', label: 'Data storage' }] : []),
+        ...(isPlatformAdmin ? [{ key: 'enterprises', label: 'All enterprises', count: me.tenants.length }, { key: 'features', label: 'Packages & features' }, { key: 'admins', label: 'Platform admins' }] : []),
       ]} />
 
-      {tab === 'sso' && canSetup && <SsoPanel key={JSON.stringify(data.sso)} tenantId={tenantId} data={data} onSaved={reload} />}
-      {tab === 'storage' && data.canManageSettings && <DataStorage key={tenantId} tenantId={tenantId} onChanged={() => { reload(); refresh(); }} />}
+      {tab === 'sso' && canSetup && features.sso && <SsoPanel key={JSON.stringify(data.sso)} tenantId={tenantId} data={data} onSaved={reload} />}
+      {tab === 'features' && isPlatformAdmin && <FeaturesPanel />}
+      {tab === 'storage' && data.canManageSettings && features.externalStorage && <DataStorage key={tenantId} tenantId={tenantId} onChanged={() => { reload(); refresh(); }} />}
       {tab === 'enterprises' && isPlatformAdmin && <EnterprisesPanel />}
       {tab === 'admins' && isPlatformAdmin && <PlatformAdminsPanel />}
-      {tab === 'roles' && data.canManageSettings && <RolesPanel key={tenantId} tenantId={tenantId} data={data} onSaved={() => { reload(); refresh(); }} />}
+      {tab === 'roles' && data.canManageSettings && features.customRoles && <RolesPanel key={tenantId} tenantId={tenantId} data={data} onSaved={() => { reload(); refresh(); }} />}
 
       {tab === 'units' && <Card title="Business / sub-units" actions={<div className="flex gap-2">{fieldsButton('businessUnit', 'Business units')}{add('bu')}</div>}><Table rows={data.businessUnits} columns={[
         { key: 'name', label: 'Name', render: (r) => <span className="font-medium">{r.name}</span> }, { key: 'code', label: 'Code' }, { key: 'headName', label: 'Head' },

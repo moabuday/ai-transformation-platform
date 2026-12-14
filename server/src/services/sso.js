@@ -9,6 +9,10 @@
 // before linking or auto-creating the platform user - so a matching email domain alone never grants access.
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { db, uid } from '../db/store.js';
+import { featureOn } from './features.js';
+
+/** Set up by the enterprise and included in what they have bought. */
+const ssoActive = (t) => !!t?.sso?.enabled && featureOn(t.id, 'sso');
 import { ROLE_KEYS, isFullVisibility } from '../config/roles.js';
 
 export const SSO_PROVIDERS = {
@@ -23,7 +27,7 @@ export const normalizeDomain = (d) => String(d || '').trim().toLowerCase().repla
 export function tenantForEmail(email) {
   const d = domainOf(email);
   if (!d) return null;
-  return db.all('tenant').find((t) => t.sso?.enabled && (t.sso.domains || []).includes(d)) || null;
+  return db.all('tenant').find((t) => ssoActive(t) && (t.sso.domains || []).includes(d)) || null;
 }
 
 /** Validate + normalise an SSO config submitted by an admin. Throws { status, message } errors. */
@@ -94,7 +98,7 @@ export async function exchangeSso(decoded, idpToken) {
   let t = tenant;
   try {
     if (providerKey === 'microsoft') {
-      const candidates = t ? [t] : db.all('tenant').filter((x) => x.sso?.enabled && x.sso.provider === 'microsoft');
+      const candidates = t ? [t] : db.all('tenant').filter((x) => ssoActive(x) && x.sso.provider === 'microsoft');
       let lastErr;
       for (const c of candidates) {
         try { claims = await verifyMicrosoft(idpToken, c.sso); t = c; break; } catch (e) { lastErr = e; }
@@ -107,7 +111,7 @@ export async function exchangeSso(decoded, idpToken) {
   } catch (e) {
     throw fail(403, `Company sign-in could not be verified: ${e.message}`, 'SSO_INVALID');
   }
-  if (!t?.sso?.enabled || t.sso.provider !== providerKey) throw fail(403, 'Single sign-on is not enabled for your organization on this platform', 'SSO_DISABLED');
+  if (!ssoActive(t) || t.sso.provider !== providerKey) throw fail(403, 'Single sign-on is not enabled for your organization on this platform', 'SSO_DISABLED');
   if (!t.sso.domains.includes(domainOf(claims.email))) throw fail(403, `${domainOf(claims.email)} is not a verified domain of ${t.name}`, 'SSO_DOMAIN');
   // Bind the identity-provider token to this Firebase user (same email or same provider subject).
   const fbIds = decoded.firebase?.identities?.[SSO_PROVIDERS[providerKey].firebaseId] || [];

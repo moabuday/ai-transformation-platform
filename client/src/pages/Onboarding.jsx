@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { useApp } from '../context/AppContext.jsx';
 import { Card, Button, Field, Input, Select, Textarea, ErrorBox } from '../components/ui.jsx';
 import DataStorage from '../components/DataStorage.jsx';
+import { usePackageField } from '../components/FeaturePanels.jsx';
 
 export default function Onboarding() {
   const { me, reloadMe, signOut, notify } = useApp();
@@ -12,6 +13,7 @@ export default function Onboarding() {
   const isAdmin = u.role === 'platform_admin';
   const canCreateProject = isAdmin || ['enterprise_admin', 'transformation_lead'].includes(u.role);
   const [t, setT] = useState({ name: '', industry: '', region: '', adminName: '', adminEmail: '', leadName: '', leadEmail: '' });
+  const packageField = usePackageField();
   const [p, setP] = useState({ tenantId: me.tenants[0]?.id || '', name: '', description: '', startDate: new Date().toISOString().slice(0, 10) });
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -60,7 +62,7 @@ export default function Onboarding() {
               <Field label="Enterprise name *" className="sm:col-span-3"><Input required value={t.name} onChange={(e) => setT({ ...t, name: e.target.value })} /></Field>
               <Field label="Industry"><Input value={t.industry} onChange={(e) => setT({ ...t, industry: e.target.value })} /></Field>
               <Field label="Region"><Input value={t.region} onChange={(e) => setT({ ...t, region: e.target.value })} /></Field>
-              <div />
+              <Field label={packageField.label}><Select value={t.packageId || packageField.default} onChange={(e) => setT({ ...t, packageId: e.target.value })} options={packageField.options} /></Field>
               <Field label="Enterprise Admin name (optional)"><Input value={t.adminName} onChange={(e) => setT({ ...t, adminName: e.target.value })} /></Field>
               <Field label="Enterprise Admin email - manages users, SSO & setup" className="sm:col-span-2"><Input type="email" value={t.adminEmail} onChange={(e) => setT({ ...t, adminEmail: e.target.value })} /></Field>
               <Field label="AI Transformation Lead name (optional)"><Input value={t.leadName} onChange={(e) => setT({ ...t, leadName: e.target.value })} /></Field>
@@ -71,7 +73,7 @@ export default function Onboarding() {
         )}
 
         {/* Chosen before the first project, so nothing has to be moved later. */}
-        {['platform_admin', 'enterprise_admin'].includes(u.role) && (p.tenantId || u.tenantId) && (
+        {['platform_admin', 'enterprise_admin'].includes(u.role) && me.tenants.find((x) => x.id === (p.tenantId || u.tenantId))?.features.externalStorage && (
           <DataStorage key={p.tenantId || u.tenantId} tenantId={p.tenantId || u.tenantId} onChanged={reloadMe} />
         )}
 

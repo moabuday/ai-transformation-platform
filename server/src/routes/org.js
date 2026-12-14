@@ -10,6 +10,7 @@ import { ENTITIES } from '../config/entities.js';
 import { HttpError, tenantIdFor, projectParam, entityPermissions, requireAccess, actorOf } from '../middleware/context.js';
 import { createProject } from '../services/projectFactory.js';
 import { emit } from '../services/events.js';
+import { featureOn, featuresOf, packageById, DEFAULT_FOR_NEW } from '../services/features.js';
 import { projectUsers } from '../services/metrics.js';
 
 export const org = Router();
@@ -54,12 +55,14 @@ org.post('/tenants', (req, res) => {
   if (req.user.role !== 'platform_admin') throw new HttpError(403, 'Only Platform Admins can onboard enterprises');
   const { name, industry, region, leadName, leadEmail, adminName, adminEmail } = req.body;
   if (!name) throw new HttpError(400, 'name is required');
+  const packageId = req.body.packageId || DEFAULT_FOR_NEW;
+  if (!packageById(packageId)) throw new HttpError(400, 'Choose a package');
   for (const e of [leadEmail, adminEmail].filter(Boolean)) {
     if (!EMAIL_RE.test(e.trim())) throw new HttpError(400, `${e} is not a valid email`);
     if (emailTaken(e.trim().toLowerCase())) throw new HttpError(409, `${e} is already registered on the platform`);
   }
   if (leadEmail && adminEmail && leadEmail.trim().toLowerCase() === adminEmail.trim().toLowerCase()) throw new HttpError(400, 'Use different emails for the Enterprise Admin and the Transformation Lead');
-  const t = db.insert('tenant', { id: uid('ten'), name, industry, region, apiKey: 'aitp_' + crypto.randomBytes(16).toString('hex'), onboardedAt: new Date().toISOString() });
+  const t = db.insert('tenant', { id: uid('ten'), name, industry, region, packageId,apiKey: 'aitp_' + crypto.randomBytes(16).toString('hex'), onboardedAt: new Date().toISOString() });
   // Optional first AI Transformation Lead (acts as the enterprise's setup owner)
   if (adminEmail) db.insert('user', { id: uid('usr'), tenantId: t.id, name: adminName || adminEmail.split('@')[0], email: adminEmail.trim().toLowerCase(), role: 'enterprise_admin', title: 'Enterprise Admin', buId: null, allProjects: true, projectIds: [] });
   if (leadEmail) db.insert('user', { id: uid('usr'), tenantId: t.id, name: leadName || leadEmail.split('@')[0], email: leadEmail.trim().toLowerCase(), role: 'transformation_lead', title: 'AI Transformation Lead', buId: null, allProjects: true, projectIds: [] });
@@ -90,7 +93,7 @@ org.get('/tenants/:tenantId/overview',(req, res) => {
   const projects = repo.list('project').filter((p) => ROLES[req.user.role].crossTenant || req.user.allProjects || (req.user.projectIds || []).includes(p.id));
   const { apiKey, ...tenant } = t;
   res.json({
-    tenant: { ...tenant, apiKeyHint: canSetup(req.user, t.id) ? apiKey : undefined },
+    tenant: { ...tenant, features: featuresOf(t), apiKeyHint: canSetup(req.user, t.id) && featureOn(t.id, 'integrations') ? apiKey : undefined },
     sso: canSetup(req.user, t.id) ? (t.sso || { enabled: false, provider: 'microsoft', domains: [], entraTenantId: '', autoProvision: true, defaultRole: 'end_user', defaultProjectIds: [], enforce: false }) : undefined,
     ssoProviders: SSO_PROVIDERS,
     canManageSso: isTenantAdmin(req.user),
@@ -194,8 +197,14 @@ function tenantAdminOnly(req) {
   if (!isTenantAdmin(req.user)) throw new HttpError(403, 'Only Platform or Enterprise Admins can change these settings');
   return t;
 }
-org.put('/tenants/:tenantId/roles/:role', (req, res) => {
+/** Roles already set up keep applying when the feature is off (dropping them would widen access); only changes stop. */
+function roleAdmin(req) {
   const t = tenantAdminOnly(req);
+  if (!featureOn(t.id, 'customRoles')) throw new HttpError(403, 'Custom roles & permissions is not switched on for this organization');
+  return t;
+}
+org.put('/tenants/:tenantId/roles/:role', (req, res) => {
+  const t = roleAdmin(req);
   const { role } = req.params;
   const custom = !!t.customRoles?.[role];
   if (!custom && !CONFIGURABLE_ROLES.includes(role)) throw new HttpError(400, 'This role cannot be changed');
@@ -208,7 +217,7 @@ org.put('/tenants/:tenantId/roles/:role', (req, res) => {
   res.json(roleConfig[role] || {});
 });
 org.post('/tenants/:tenantId/roles', (req, res) => {
-  const t = tenantAdminOnly(req);
+  const t = roleAdmin(req);
   const label = String(req.body.label || '').trim().slice(0, 60);
   const { basedOn } = req.body;
   if (!label) throw new HttpError(400, 'Role name is required');
@@ -221,7 +230,7 @@ org.post('/tenants/:tenantId/roles', (req, res) => {
   res.status(201).json({ key, label, basedOn });
 });
 org.delete('/tenants/:tenantId/roles/:role', (req, res) => {
-  const t = tenantAdminOnly(req);
+  const t = roleAdmin(req);
   const { role } = req.params;
   if (!t.customRoles?.[role]) throw new HttpError(404, 'Only roles you created can be deleted');
   // People holding it fall back to the standard role it was based on.
@@ -314,6 +323,7 @@ org.put('/tenants/:tenantId/fields/:kind', (req, res) => {
 org.put('/tenants/:tenantId/sso', (req, res) => {
   const t = tenantGuard(req, req.params.tenantId);
   if (!isTenantAdmin(req.user)) throw new HttpError(403, 'Only Platform or Enterprise Admins can configure single sign-on');
+  if (!featureOn(t.id, 'sso')) throw new HttpError(403, 'Identity & SSO is not switched on for this organization');
   let cfg;
   try { cfg = validateSsoConfig(t.id, req.body || {}); } catch (e) { throw new HttpError(e.status || 400, e.message); }
   const rec = db.update('tenant', t.id, { sso: { ...cfg, updatedAt: new Date().toISOString(), updatedBy: req.user.name } });
@@ -362,7 +372,7 @@ org.get('/projects/:projectId', (req, res) => {
   const permissions = Object.fromEntries(Object.keys(ENTITIES).map((k) => [k, entityPermissions(k, req.ctx)]));
   res.json({
     project,
-    tenant: (({ apiKey, ...t }) => t)(db.get('tenant', project.tenantId)),
+    tenant: (({ apiKey, ...t }) => ({ ...t, features: featuresOf(t) }))(db.get('tenant', project.tenantId)),
     phases: repo.list('phase').sort((a, b) => a.number - b.number),
     visibleModules: Object.keys(MODULES).filter((m) => canView(project.tenantId, req.ctx.permRole, m, phase)),
     access: accessFor(project.tenantId, req.ctx.permRole, phase),

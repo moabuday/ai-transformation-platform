@@ -56,7 +56,7 @@ export function FieldsManager({ tenantId, kind, title, defs = [], onClose, onSav
 const LEVEL_LABELS = { none: 'No access', view: 'View only', contribute: 'View + add', manage: 'Full (add, edit, approve)' };
 
 function RoleEditor({ tenantId, role, base, config, onSaved }) {
-  const { meta, notify } = useApp();
+  const { meta, notify, tenant } = useApp();
   const custom = base !== role;
   const standard = meta.defaultRoles[base].label;
   const [label, setLabel] = useState(config.label || '');
@@ -74,7 +74,7 @@ function RoleEditor({ tenantId, role, base, config, onSaved }) {
     <div className="space-y-4">
       <Field label="Role name shown in this enterprise"><Input value={label} placeholder={custom ? config.label : standard} onChange={(e) => setLabel(e.target.value)} /></Field>
       <div className="grid sm:grid-cols-2 gap-3">
-        {Object.entries(meta.modules).map(([key, m]) => (
+        {Object.entries(meta.modules).filter(([key]) => tenant?.features?.[key] !== false).map(([key, m]) => (
           <Field key={key} label={m.label}>
             <Select value={modules[key] || 'default'} onChange={(e) => setModules({ ...modules, [key]: e.target.value })}
               options={[{ value: 'default', label: custom ? `Same as ${standard}` : `Standard (${m.view.includes(base) ? 'has access' : 'no access'})` },

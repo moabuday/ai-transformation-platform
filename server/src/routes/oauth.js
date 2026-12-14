@@ -3,6 +3,7 @@
 import { Router } from 'express';
 import { HttpError, projectParam } from '../middleware/context.js';
 import { can } from '../services/access.js';
+import { featureOn } from '../services/features.js';
 import { PROVIDERS, PURPOSES, configured, start, callback } from '../services/oauth.js';
 
 const redirectUri = (req) => `${process.env.PUBLIC_API_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`}/api/oauth/callback`;
@@ -37,5 +38,6 @@ oauth.post('/projects/:projectId/oauth/start', (req, res) => {
   const { purpose, returnTo } = req.body || {};
   if (!PURPOSES[purpose]) throw new HttpError(400, 'Unknown sign-in type');
   if (!mayManage(req, PURPOSES[purpose].module)) throw new HttpError(403, 'Your role does not have permission for this action');
+  if (PURPOSES[purpose].module === 'usage' && !featureOn(req.ctx.tenantId, 'aiConnectors')) throw new HttpError(403, 'This feature is not switched on for your organization');
   res.json({ url: start({ purpose, userId: req.user.id, tenantId: req.ctx.tenantId, returnTo, redirectUri: redirectUri(req) }) });
 });

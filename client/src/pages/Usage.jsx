@@ -12,7 +12,7 @@ const RANGES = [{ value: '30', label: 'Last 30 days' }, { value: '90', label: 'L
 const iso = (d) => d.toISOString().slice(0, 10);
 
 export default function Usage() {
-  const { projectId, meta, lookups, permissions } = useApp();
+  const { projectId, meta, lookups, permissions, tenant } = useApp();
   const [range, setRange] = useState('90');
   const [buId, setBuId] = useState('');
   const [model, setModel] = useState('');
@@ -37,7 +37,7 @@ export default function Usage() {
           <Select className="w-48" value={model} onChange={(e) => setModel(e.target.value)} placeholder="All models" options={meta.models} />
         </>} />
 
-      <AiConnectorsPanel onSynced={reload} />
+      {tenant?.features?.aiConnectors !== false && <AiConnectorsPanel onSynced={reload} />}
 
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <Stat icon={Cpu} label="Total tokens" value={fmt.compact(t.totalTokens)} sub={`${fmt.date(u.range.from)} – ${fmt.date(u.range.to)}`} />

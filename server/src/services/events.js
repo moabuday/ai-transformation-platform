@@ -2,6 +2,7 @@
 // (e.g. Power Automate "When an HTTP request is received" triggers), and pushes SSE to live UIs.
 import crypto from 'node:crypto';
 import { db, uid, nowIso, trackPending } from '../db/store.js';
+import { featureOn } from './features.js';
 
 const sseClients = new Set();
 const OUTBOX_MAX = 1000;
@@ -42,7 +43,7 @@ export function emit(type, { tenantId, projectId = null, entity = null, record =
   db.trim('outbox', OUTBOX_MAX);
 
   // Webhook delivery (fire and forget, results recorded on the outbox row)
-  const subs = db.where('webhookSubscription', (s) => s.active && s.tenantId === tenantId && matches(s.events, evt.eventType));
+  const subs = featureOn(tenantId, 'integrations') ? db.where('webhookSubscription', (s) => s.active && s.tenantId === tenantId && matches(s.events, evt.eventType)) : [];
   // Delivery is tracked so the response waits for it (serverless instances throttle CPU after responding).
   for (const sub of subs) trackPending(deliver(sub, evt, row).then(() => db.touch('outbox', row)));
 

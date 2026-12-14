@@ -5,6 +5,7 @@ import { ROLES, TENANT_ADMIN_ROLES } from '../config/roles.js';
 import { HttpError, actorOf } from '../middleware/context.js';
 import { storageView, testStorage, switchStorage, deleteOldCopy } from '../services/storage.js';
 import { emit } from '../services/events.js';
+import { featureOn } from '../services/features.js';
 
 export const storage = Router();
 
@@ -13,6 +14,8 @@ function admin(req) {
   const { tenantId } = req.params;
   if (!TENANT_ADMIN_ROLES.includes(u.role) || (!ROLES[u.role].crossTenant && u.tenantId !== tenantId)) throw new HttpError(403, 'Only Platform or Enterprise Admins can manage data storage');
   if (!db.get('tenant', tenantId)) throw new HttpError(404, 'Tenant not found');
+  // Moving back to our database is always possible; connecting an external one needs the feature.
+  if (req.body?.type && req.body.type !== 'platform' && !featureOn(tenantId, 'externalStorage')) throw new HttpError(403, 'This feature is not switched on for your organization');
   return tenantId;
 }
 const handle = (work) => async (req, res, next) => {

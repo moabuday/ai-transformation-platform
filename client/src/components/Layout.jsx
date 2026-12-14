@@ -90,7 +90,7 @@ function PhaseStepper() {
 
 export function Layout({ children }) {
   const { meta, visibleModules, user, project, tenant, live, toast } = useApp();
-  const total = Object.keys(meta.modules).length;
+  const total = Object.keys(meta.modules).filter((k) => tenant?.features?.[k] !== false).length;
   return (
     <div className="min-h-screen flex">
       <aside className="w-60 shrink-0 bg-slate-900 text-slate-300 flex flex-col sticky top-0 h-screen">

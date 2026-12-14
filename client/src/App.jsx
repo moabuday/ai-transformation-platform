@@ -25,8 +25,10 @@ import Agents from './pages/Agents.jsx';
 const PAGES = { dashboard: Dashboard, setup: Setup, timeline: Timeline, assessments: Assessments, videos: Videos, pipeline: Pipeline, design: Design, roi: Roi, kpis: Kpis, usage: Usage, adoption: Adoption, sustain: Sustain, integrations: Integrations, agents: Agents };
 
 function Guard({ moduleKey }) {
-  const { visibleModules, meta, project, user } = useApp();
+  const { visibleModules, meta, project, user, tenant } = useApp();
   const Page = PAGES[moduleKey];
+  // A feature outside the enterprise's package does not exist for its users.
+  if (tenant?.features?.[moduleKey] === false) return <Empty title="Page not found" />;
   if (!visibleModules.includes(moduleKey)) {
     const m = meta.modules[moduleKey];
     return (

@@ -5,6 +5,7 @@ import { HttpError, projectParam, requireModule, canAccessProject } from '../mid
 import { readiness, assessmentCompletion, usageSummary, kpiBoard, roiReport, projectUsers, resolveTargets, utilization } from '../services/metrics.js';
 import { today, addDays } from '../services/timeline.js';
 import { canView, roleLabel } from '../services/access.js';
+import { featureOn } from '../services/features.js';
 
 export const analytics = Router();
 analytics.param('projectId', projectParam);
@@ -19,17 +20,18 @@ analytics.get('/projects/:projectId/dashboard', (req, res) => {
   const t0 = today();
   const out = { generatedAt: new Date().toISOString(), phase, role, sections: [] };
   const users = projectUsers(project);
+  const on = (feature) => featureOn(project.tenantId, feature);
 
   // My work (everyone)
   const comms = repo.list('community');
-  const myTasks = repo.list('task', (t) => t.status !== 'Done' && (t.assigneeId === user.id || t.ownerRole === role));
-  const pendingAssess = repo.list('assessmentAssignment').filter((a) => resolveTargets(a, users, comms).includes(user.id) && !repo.list('assessmentResponse', (r) => r.assignmentId === a.id && r.userId === user.id).length);
+  const myTasks = on('timeline') ? repo.list('task', (t) => t.status !== 'Done' && (t.assigneeId === user.id || t.ownerRole === role)) : [];
+  const pendingAssess = (on('assessments') ? repo.list('assessmentAssignment') : []).filter((a) => resolveTargets(a, users, comms).includes(user.id) && !repo.list('assessmentResponse', (r) => r.assignmentId === a.id && r.userId === user.id).length);
   out.my = {
     openTasks: myTasks.length,
     overdueTasks: myTasks.filter((t) => t.dueDate < t0).length,
     flaggedTasks: myTasks.filter((t) => t.sync && !t.sync.acknowledged).length,
     pendingAssessments: pendingAssess.map((a) => ({ id: a.id, title: a.title, dueDate: a.dueDate })),
-    myIssues: repo.list('issue', (i) => i.createdBy === user.id && !['Resolved', 'Closed'].includes(i.status)).length,
+    myIssues: on('adoption') ? repo.list('issue', (i) => i.createdBy === user.id && !['Resolved', 'Closed'].includes(i.status)).length : 0,
     nextTasks: myTasks.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 5).map((t) => ({ id: t.id, title: t.title, dueDate: t.dueDate, status: t.status, flagged: !!t.sync && !t.sync.acknowledged })),
   };
 
@@ -51,6 +53,7 @@ analytics.get('/projects/:projectId/dashboard', (req, res) => {
   }
 
   // Timeline health (role-filtered tasks)
+  if (on('timeline')) {
   const phases = repo.list('phase').sort((a, b) => a.number - b.number);
   const tasks = full ? repo.list('task') : repo.list('task', (t) => t.ownerRole === role || t.assigneeId === user.id);
   out.timeline = {
@@ -65,8 +68,9 @@ analytics.get('/projects/:projectId/dashboard', (req, res) => {
   };
   out.timeline.healthPct = out.timeline.total ? Math.round(((out.timeline.total - out.timeline.overdue - out.timeline.blocked - out.timeline.flagged) / out.timeline.total) * 100) : 100;
   out.sections.push('timeline');
+  }
 
-  if (full) {
+  if (full && on('assessments')) {
     const cur = readiness(repo);
     const base = readiness(repo, { baselineOnly: true });
     out.readiness = { current: cur.overall, baseline: base.overall, dimensions: cur.dimensions, baselineDimensions: base.dimensions, completion: assessmentCompletion(repo, project), responses: cur.responses };
@@ -74,9 +78,9 @@ analytics.get('/projects/:projectId/dashboard', (req, res) => {
   }
 
   if (can('pipeline') || can('videos')) {
-    const vids = repo.list('workflowVideo');
-    const qw = repo.list('quickWin');
-    const ag = repo.list('agentRequirement');
+    const vids = on('videos') ? repo.list('workflowVideo') : [];
+    const qw = on('pipeline') ? repo.list('quickWin') : [];
+    const ag = on('pipeline') ? repo.list('agentRequirement') : [];
     out.pipeline = {
       videos: vids.length,
       videosByStatus: countBy(vids, 'status'),
@@ -141,7 +145,7 @@ analytics.get('/tenants/:tenantId/portfolio', (req, res) => {
     const tasks = repo.list('task');
     const t0 = today();
     const u30 = usageSummary(repo, { from: addDays(t0, -30), to: t0 });
-    return {
+    const row = {
       id: p.id, name: p.name, currentPhase: p.currentPhase, status: p.status,
       readiness: readiness(repo).overall, baselineReadiness: r.baseline.readinessScore,
       netValuePerMonth: r.current.netValuePerMonth, roiPct: r.realized.roiPct,
@@ -150,6 +154,10 @@ analytics.get('/tenants/:tenantId/portfolio', (req, res) => {
       flaggedTasks: tasks.filter((t) => t.sync && !t.sync.acknowledged).length,
       openIssues: repo.list('issue', (i) => !['Resolved', 'Closed'].includes(i.status)).length,
     };
+    // Figures from features the enterprise does not have are left out.
+    const needs = { assessments: ['readiness', 'baselineReadiness'], roi: ['netValuePerMonth', 'roiPct'], usage: ['tokens30d', 'cost30d', 'utilizationRate'], timeline: ['overdueTasks', 'flaggedTasks'], adoption: ['openIssues'] };
+    for (const [feature, keys] of Object.entries(needs)) if (!featureOn(p.tenantId, feature)) for (const k of keys) delete row[k];
+    return row;
   }));
 });
 

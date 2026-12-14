@@ -6,6 +6,7 @@ import { db, uid, nowIso, scoped, flushPending } from '../db/store.js';
 import { decryptSecret } from './secrets.js';
 import { accessToken } from './oauth.js';
 import { emit } from './events.js';
+import { featureOn } from './features.js';
 
 const DAY = 86400000;
 const isoDay = (d) => new Date(d).toISOString().slice(0, 10);
@@ -299,7 +300,7 @@ export async function syncConnector(c, { days = 30, actor } = {}) {
 /** Background auto-sync (single API instance): every enabled pull connector, at most every 12 hours. */
 export function startAutoSync() {
   const run = async () => {
-    const due = db.all('aiConnector').filter((c) => c.enabled && c.autoSync !== false && FETCHERS[c.provider] && (!c.lastSyncAt || Date.now() - new Date(c.lastSyncAt).getTime() > 12 * 3600000));
+    const due = db.all('aiConnector').filter((c) => featureOn(c.tenantId, 'aiConnectors') && c.enabled && c.autoSync !== false && FETCHERS[c.provider] && (!c.lastSyncAt || Date.now() - new Date(c.lastSyncAt).getTime() > 12 * 3600000));
     for (const c of due) {
       try { await syncConnector(c, { days: 7 }); } catch (e) { console.warn(`[connectors] ${c.id} ${e.message}`); }
     }

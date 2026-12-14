@@ -2,6 +2,7 @@
 import express from 'express';
 import { initDb, flushPending, storageStatus, USE_FIRESTORE } from './db/store.js';
 import { storage } from './routes/storage.js';
+import { features } from './routes/features.js';
 import { bootstrap } from './db/bootstrap.js';
 import { authenticate } from './middleware/context.js';
 import { publicMeta, meta } from './routes/meta.js';
@@ -83,7 +84,7 @@ export function createApp() {
   app.use('/api', publicMeta, sso, oauthCallback); // the provider redirects the browser to the callback
   app.use('/api/inbound', inbound); // API-key auth (Power Automate)
   app.use('/api', meta);
-  app.use('/api', authenticate, org, entities, timeline, assessments, videos, analytics, integrations, aiConnectors, agents, oauth, storage);
+  app.use('/api', authenticate, org, entities, timeline, assessments, videos, analytics, integrations, aiConnectors, agents, oauth, storage, features);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
   // eslint-disable-next-line no-unused-vars

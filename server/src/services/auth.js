@@ -3,12 +3,18 @@
 // empty platform becomes Platform Admin (bootstrap). ADMIN_EMAILS (comma separated) can also grant admin.
 import { db, uid } from '../db/store.js';
 import { tenantForEmail, SSO_PROVIDERS } from './sso.js';
+import { featureOn } from './features.js';
 
 /** Enterprises can require company SSO: password sign-in is then refused for their users (platform admins exempt). */
 function ssoEnforced(user, provider) {
   if (user.role === 'platform_admin' || !user.tenantId) return null;
   const sso = db.get('tenant', user.tenantId)?.sso;
-  if (!sso?.enabled || !sso.enforce) return null;
+  if (!sso?.enabled) return null;
+  if (!featureOn(user.tenantId, 'sso')) {
+    // Company sign-in stops, and so does "SSO only", or nobody there could get in.
+    return provider === SSO_PROVIDERS[sso.provider].firebaseId ? { error: 'Company single sign-on is switched off for your organization. Sign in with your email and password.', code: 'SSO_DISABLED' } : null;
+  }
+  if (!sso.enforce) return null;
   const domain = String(user.email || '').toLowerCase().split('@')[1];
   if (!sso.domains.includes(domain) || provider === SSO_PROVIDERS[sso.provider].firebaseId) return null;
   return { error: `Your organization requires single sign-on. Use "Sign in with your company account" (${SSO_PROVIDERS[sso.provider].label}).`, code: 'SSO_REQUIRED' };

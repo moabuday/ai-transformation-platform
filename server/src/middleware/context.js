@@ -6,6 +6,7 @@ import { verifyIdToken, resolveUser } from '../services/auth.js';
 import { ROLES, isFullVisibility, withEnterpriseAdmin } from '../config/roles.js';
 import { levelFor, canView, can, userRole, LEVELS } from '../services/access.js';
 import { ENTITIES } from '../config/entities.js';
+import { featureOn } from '../services/features.js';
 
 export class HttpError extends Error {
   constructor(status, message, details) {
@@ -51,11 +52,21 @@ export function canAccessProject(user, project) {
   return user.allProjects || (user.projectIds || []).includes(project.id);
 }
 
+/** Areas whose routes are not all behind a module permission, so the whole path is checked. */
+const FEATURE_PATHS = [
+  [/^\/projects\/[^/]+\/(timeline|tasks|milestones|phases)\b/, 'timeline'],
+  [/^\/projects\/[^/]+\/assessment/, 'assessments'],
+  [/^\/projects\/[^/]+\/ai-connectors/, 'aiConnectors'],
+  [/^\/projects\/[^/]+\/signoffs\//, 'design'],
+];
+
 /** router.param('projectId') handler: resolves project and builds the scoped context. */
 export function projectParam(req, _res, next, projectId) {
   const project = db.get('project', projectId);
   if (!project) return next(new HttpError(404, 'Project not found'));
   if (!canAccessProject(req.user, project)) return next(new HttpError(403, 'No access to this project'));
+  const area = FEATURE_PATHS.find(([re]) => re.test(req.path));
+  if (area && !featureOn(project.tenantId, area[1])) return next(new HttpError(403, 'This feature is not switched on for your organization'));
   req.ctx = {
     user: req.user,
     role: req.user.role,
@@ -72,7 +83,7 @@ export function projectParam(req, _res, next, projectId) {
 // ---------- Entity permissions ----------
 export function entityPermissions(entityKey, ctx) {
   const e = ENTITIES[entityKey];
-  if (!e) return { view: false, create: false, edit: false, approve: false };
+  if (!e || !featureOn(ctx.tenantId, e.module)) return { view: false, create: false, edit: false, approve: false };
   const role = ctx.role;
   const full = isFullVisibility(role);
   const permRole = ctx.permRole || role;
@@ -94,6 +105,14 @@ export function entityPermissions(entityKey, ctx) {
     approve: view && (e.approve || []).includes(role),
     ownOnly: (e.ownOnlyRoles || []).includes(role),
     inPhase,
+  };
+}
+
+/** Blocks a whole area when the enterprise's package does not include it, whatever the person's role. */
+export function requireFeature(key) {
+  return (req, _res, next) => {
+    if (!featureOn(req.ctx.tenantId, key)) return next(new HttpError(403, 'This feature is not switched on for your organization'));
+    next();
   };
 }
 
