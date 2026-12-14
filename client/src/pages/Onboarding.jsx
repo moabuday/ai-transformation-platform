@@ -73,7 +73,7 @@ export default function Onboarding() {
         )}
 
         {/* Chosen before the first project, so nothing has to be moved later. */}
-        {['platform_admin', 'enterprise_admin'].includes(u.role) && me.tenants.find((x) => x.id === (p.tenantId || u.tenantId))?.features.externalStorage && (
+        {['platform_admin', 'enterprise_admin'].includes(u.role) && me.tenants.find((x) => x.id === (p.tenantId || u.tenantId))?.features?.externalStorage !== false && (p.tenantId || u.tenantId) && (
           <DataStorage key={p.tenantId || u.tenantId} tenantId={p.tenantId || u.tenantId} onChanged={reloadMe} />
         )}
 

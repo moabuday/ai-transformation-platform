@@ -59,7 +59,8 @@ export default function Setup() {
     notify('Project scope updated'); refresh(); reload();
   };
   const defs = data.customFields || {};
-  const features = data.tenant.features || {}; // what this enterprise's package includes
+  // What this enterprise's package includes. Anything the server does not mention counts as included.
+  const features = { sso: true, customRoles: true, externalStorage: true, videos: true, ...data.tenant.features };
   const saveUser = async (form) => {
     const v = splitCustom(form);
     await api(`/tenants/${tenantId}/users/${editUser.id}`, { method: 'PATCH', body: { ...v, disabled: v.disabled === 'yes' } });
