@@ -38,6 +38,11 @@ function prepare(tenantId, input) {
     const known = [current, current?.previous].find((s) => s?.secret && same(s, { type, config }) && identity(s.config) === identity(config));
     try { secret = known ? decryptSecret(known.secret) : ''; } catch { secret = ''; }
   }
+  if (!secret && type === 'sharepoint') {
+    // The Microsoft setup screen keeps the secret of the app it created for this site.
+    const made = db.where('msConnection', (r) => r.tenantId === tenantId)[0]?.apps?.storage;
+    if (made?.secret && made.clientId === config.clientId) { try { secret = decryptSecret(made.secret) || ''; } catch { secret = ''; } }
+  }
   if (!secret) throw fail(type === 'sql' ? 'Enter the database password' : 'Enter the client secret', 400);
   return { type, config, secret };
 }

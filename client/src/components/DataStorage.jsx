@@ -33,6 +33,9 @@ function Form({ tenantId, data, onSaved }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const base = `/tenants/${tenantId}/storage`;
+  // Values from Enterprise Setup → Microsoft setup fill the SharePoint form in; its saved secret is used when the field is left blank.
+  const ms = useApi(`/tenants/${tenantId}/ms-connect`).data;
+  const made = ms?.apps?.storage && { ...ms.apps.storage, tenantId: ms.entraTenantId };
   const moving = type !== data.type;
   const body = () => ({ type, config, secret });
 
@@ -55,7 +58,7 @@ function Form({ tenantId, data, onSaved }) {
     <form onSubmit={save} className="space-y-4">
       <div className="grid sm:grid-cols-3 gap-2">
         {CHOICES.map((c) => (
-          <button type="button" key={c.key} aria-pressed={type === c.key} onClick={() => { setType(c.key); setConfig(c.key === data.type ? data.config : {}); setSecret(''); setError(null); }}
+          <button type="button" key={c.key} aria-pressed={type === c.key} onClick={() => { setType(c.key); setConfig(c.key === data.type ? data.config : c.key === 'sharepoint' && made ? { siteUrl: made.siteUrl || '', tenantId: made.tenantId || '', clientId: made.clientId } : {}); setSecret(''); setError(null); }}
             className={cx('text-left rounded-lg border p-3', type === c.key ? 'border-indigo-600 bg-indigo-50/60' : 'border-slate-200 hover:border-slate-400')}>
             <div className="text-sm font-semibold text-slate-900">{c.label}{data.type === c.key && <Badge tone="green" className="ml-2">In use</Badge>}</div>
             <div className="text-xs text-slate-500 mt-1">{c.note}</div>

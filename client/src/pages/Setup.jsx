@@ -7,6 +7,7 @@ import { SsoPanel, PlatformAdminsPanel, EnterprisesPanel } from '../components/A
 import { FieldsManager, ConfirmDelete, RolesPanel, CustomBaselines, customInputs, splitCustom, customColumns } from '../components/SetupExtras.jsx';
 import DataStorage from '../components/DataStorage.jsx';
 import DirectorySyncPanel from '../components/DirectorySyncPanel.jsx';
+import MicrosoftSetup from '../components/MicrosoftSetup.jsx';
 import { FeaturesPanel, usePackageField } from '../components/FeaturePanels.jsx';
 import { DirectoryPanel, DirectoryImport } from '../components/Directory.jsx';
 
@@ -155,6 +156,7 @@ export default function Setup() {
         { key: 'projects', label: 'Projects', count: data.projects.length },
         { key: 'communities', label: 'Communities (this project)', count: comms.data?.length },
         { key: 'baseline', label: 'Baseline' },
+        ...(data.canManageSettings ? [{ key: 'microsoft', label: 'Microsoft setup' }] : []),
         ...(canSetup && features.directory ? [{ key: 'directory', label: 'Company directory' }] : []),
         ...(canSetup && features.sso ? [{ key: 'sso', label: 'Identity & SSO' }] : []),
         ...(data.canManageSettings && features.customRoles ? [{ key: 'roles', label: 'Roles & permissions' }] : []),
@@ -164,6 +166,7 @@ export default function Setup() {
 
       {tab === 'sso' && canSetup && features.sso && <SsoPanel key={JSON.stringify(data.sso)} tenantId={tenantId} data={data} onSaved={reload} />}
       {tab === 'sso' && canSetup && features.sso && <DirectoryPanel tenantId={tenantId} entraTenantId={data.sso?.entraTenantId || ''} ssoProvider={data.sso?.provider} />}
+      {tab === 'microsoft' && data.canManageSettings && <MicrosoftSetup key={tenantId} tenantId={tenantId} tenantName={data.tenant.name} features={features} />}
       {tab === 'directory' && canSetup && features.directory && <DirectorySyncPanel key={tenantId} tenantId={tenantId} data={data} />}
       {tab === 'features' && isPlatformAdmin && <FeaturesPanel />}
       {tab === 'storage' && data.canManageSettings && features.externalStorage && <DataStorage key={tenantId} tenantId={tenantId} onChanged={() => { reload(); refresh(); }} />}
