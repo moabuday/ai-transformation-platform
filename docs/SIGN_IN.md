@@ -62,3 +62,30 @@ Claude (Anthropic) and ChatGPT (OpenAI) have no sign-in for this use, so they st
 Only the provider's token, encrypted like the API keys. Passwords are typed on the provider's page and never reach
 this platform. Removing the connector or model deletes the token; to revoke it at the provider too, remove the app
 from the account's authorized apps.
+
+# Setting up company sign-in (enterprise SSO)
+
+Enterprise Setup → Identity & SSO only tells the platform which company uses which provider. The sign-in window
+itself is run by Firebase Authentication, so the provider must also be turned on there, once for the whole platform.
+Until it is, the login page shows "This sign-in method is not enabled for the platform yet"
+(Firebase error `auth/operation-not-allowed`).
+
+## Microsoft Entra ID
+
+1. [Entra admin center](https://entra.microsoft.com) → App registrations → New registration.
+   - Supported account types: **Accounts in any organizational directory (multitenant)**, so every enterprise on the
+     platform can use it. The login page restricts each sign-in to the enterprise's own tenant ID.
+   - Redirect URI: platform **Web**, `https://aitransformation-9701d.firebaseapp.com/__/auth/handler`
+     (the Firebase project's auth domain followed by `/__/auth/handler`).
+2. Certificates & secrets → New client secret. Copy the secret **Value**, not its ID.
+3. [Firebase console](https://console.firebase.google.com) → Authentication → Sign-in method → Add new provider →
+   **Microsoft** → Enable, paste the Application (client) ID and the secret, Save.
+4. Authentication → Settings → Authorized domains: make sure the web app's domain is listed.
+5. Optional: set `MS_SSO_CLIENT_ID` on the API (Render → Environment) to the same client ID, so the API also checks
+   the token was issued to this app.
+
+A customer tenant that blocks user consent needs its admin to grant consent to the app once.
+
+## Google Workspace
+
+Firebase console → Authentication → Sign-in method → **Google** → Enable. Optional: `GOOGLE_SSO_CLIENT_ID` on the API.
