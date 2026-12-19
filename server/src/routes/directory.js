@@ -4,15 +4,17 @@ import { Router } from 'express';
 import { db } from '../db/store.js';
 import { ROLES, SETUP_ROLES, TENANT_ADMIN_ROLES } from '../config/roles.js';
 import { can, userRole } from '../services/access.js';
-import { HttpError, actorOf } from '../middleware/context.js';
+import { HttpError, actorOf, projectParam } from '../middleware/context.js';
+import { projectUsers, resolveTargets } from '../services/metrics.js';
 import { featureOn } from '../services/features.js';
 import { maskSecret, decryptSecret } from '../services/secrets.js';
 import { emit } from '../services/events.js';
 import {
-  DETAIL_SETS, DEFAULT_OPTIONS, CATEGORIES, connectionOf, saveConnection, testConnection, syncDirectory, buildPlan, applyPlan, orgChart, summary,
+  DETAIL_SETS, DEFAULT_OPTIONS, CATEGORIES, connectionOf, saveConnection, testConnection, syncDirectory, buildPlan, applyPlan, orgChart, summary, costCenters, reportsOf,
 } from '../services/directory.js';
 
 export const directory = Router();
+directory.param('projectId', projectParam);
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -107,13 +109,43 @@ directory.get('/tenants/:tenantId/directory/plan', wrap((req, res) => {
   const cap = (list) => list.slice(0, 200);
   res.json({
     connected: plan.connected, syncedAt: plan.syncedAt, notes: plan.notes, counts: planCounts(plan),
-    businessUnits: cap(plan.businessUnits), newPeople: cap(plan.newPeople), updatePeople: cap(plan.updatePeople), reportingLines: cap(plan.reportingLines), leavers: cap(plan.leavers),
+    businessUnits: cap(plan.businessUnits), newPeople: cap(plan.newPeople), updatePeople: cap(plan.updatePeople), reportingLines: cap(plan.reportingLines), leavers: cap(plan.leavers), seats: cap(plan.seats), communities: cap(plan.communities), waves: cap(plan.waves),
   });
 }));
 
 directory.post('/tenants/:tenantId/directory/apply', wrap((req, res) => {
   const t = setupAccess(req);
   res.json(applyPlan(t.id, req.body?.include, actorOf(req)));
+}));
+
+directory.get('/tenants/:tenantId/directory/cost-centers', wrap((req, res) => {
+  res.json(costCenters(setupAccess(req).id));
+}));
+
+/** Managers see how the people who report to them are getting on. Nobody else's team is visible. */
+directory.get('/projects/:projectId/my-team', wrap((req, res) => {
+  const { project, repo, user } = req.ctx;
+  if (!featureOn(project.tenantId, 'directory')) return res.json({ reports: [] });
+  const users = projectUsers(project);
+  const inProject = new Set(users.map((u) => u.id));
+  const reports = reportsOf(project.tenantId, user.id).filter((r) => inProject.has(r.user.id));
+  const on = (f) => featureOn(project.tenantId, f);
+  const assignments = on('assessments') ? repo.list('assessmentAssignment') : [];
+  const comms = repo.list('community');
+  const people = new Map(db.where('directoryPerson', (p) => p.tenantId === project.tenantId && !p.removed).map((p) => [p.email, p]));
+  res.json({
+    reports: reports.map(({ user: u, depth }) => {
+      const assigned = assignments.filter((a) => resolveTargets(a, users, comms).includes(u.id));
+      const done = assigned.filter((a) => repo.list('assessmentResponse', (r) => r.assignmentId === a.id && r.userId === u.id).length).length;
+      const p = people.get(String(u.email).toLowerCase());
+      return {
+        id: u.id, name: u.name, title: u.title || '', depth, businessUnit: db.get('businessUnit', u.buId)?.name || '',
+        assessmentsAssigned: assigned.length, assessmentsDone: done,
+        openTasks: on('timeline') ? repo.list('task', (t) => t.assigneeId === u.id && t.status !== 'Done').length : 0,
+        copilot: p ? p.hasCopilot : null, lastSignIn: p?.lastSignIn || null,
+      };
+    }),
+  });
 }));
 
 directory.get('/tenants/:tenantId/directory/org-chart', wrap((req, res) => {

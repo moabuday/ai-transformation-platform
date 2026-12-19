@@ -4,6 +4,7 @@ import { Users, Building2, CalendarClock, AlertTriangle, Flag, ClipboardCheck, C
 import { useApp, useApi } from '../context/AppContext.jsx';
 import { fmt } from '../api.js';
 import { Card, Stat, Badge, Progress, StatusPill, Loading, ErrorBox, PageHeader, Table, kpiStatusColor, cx } from '../components/ui.jsx';
+import MyTeam from '../components/MyTeam.jsx';
 import { ChartBox, SERIES, colorFor, tooltip, legend, axisProps, barRadius } from '../components/charts.jsx';
 
 function MyWork({ my, on }) {
@@ -103,6 +104,8 @@ export default function Dashboard() {
         actions={<span className="text-xs text-slate-500">Viewing as <b>{user.roleLabel}</b> · {d.sections.length} dashboard sections</span>} />
 
       <MyWork my={d.my} on={on} />
+
+      {on('directory') && <MyTeam />}
 
       {user.fullVisibility && <Portfolio tenantId={project.tenantId} />}
 

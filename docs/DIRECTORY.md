@@ -34,6 +34,13 @@ The preview lists five kinds of change, each with its own tick box:
 4. **Reporting lines** (`managerId` on the user), including lines to people who are being added in the same step.
 5. **Leavers**: people whose directory account is disabled or removed are *disabled* (not deleted). Off by default; Platform and Enterprise Admins are never touched.
 
+6. **Copilot seats**: counts Copilot-licensed people per department into License Allocation (creates a "Microsoft 365 Copilot" tool if the enterprise has none). Seats are written to the chosen projects, or all projects.
+7. **Communities** from the groups ticked under Rules; members are kept in step with the group on every apply.
+8. **Rollout waves**: one planned wave per department that has none. Off by default.
+
+Leavers in the preview also show what they still own (agents, open tasks, open issues, KPIs). The first time a sync finds such a person,
+an `aitp.directory.leaverOwnsItems` event is sent (once per person), so a flow can notify the right people.
+
 ## 3. Rules
 
 - Role for new people, and the projects they can open.
@@ -43,6 +50,10 @@ The preview lists five kinds of change, each with its own tick box:
 ## 4. Views
 
 Org chart (from the manager field), People (search by department), Insights (people by department and country, Copilot and other licenses, inactive 90+ days, managers set).
+
+Insights also lists people who **hold a license but have not signed in for 90 days** (Copilot licenses first, CSV download; this is Entra's last sign-in, not Copilot usage)
+and **AI cost by cost center** (business-unit spend shared by the cost centers of the people in each department).
+Managers see a **My team** card on the Status Dashboard: direct and indirect reports with assessments, open tasks, Copilot license and last sign-in.
 
 ## Power Platform: flows and agents
 

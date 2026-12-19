@@ -84,6 +84,8 @@ export const EVENT_CATALOG = [
   { type: 'aitp.assessment.assigned', description: 'Assessment assigned; includes resolved recipient list for notifications' },
   { type: 'aitp.assessment.submitted', description: 'Assessment response submitted' },
   { type: 'aitp.video.uploaded', description: 'Workflow video uploaded - trigger external analysis' },
+  { type: 'aitp.directory.leaverOwnsItems', description: 'Someone leaving the company (per the directory) still owns agents, tasks, issues or KPIs; data.people lists who and what, once per person' },
+  { type: 'aitp.directory.synced', description: 'The company directory was copied (people and group counts)' },
   { type: 'aitp.kpi.thresholdBreached', description: 'KPI moved to at-risk/off-track status' },
   { type: 'aitp.usage.ingested', description: 'Telemetry batch ingested' },
 ];

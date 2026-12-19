@@ -72,13 +72,19 @@ const CATS = [
   ['newPeople', 'Add people who are not on the platform yet', (r) => `${r.name} · ${r.department || 'no department'} · joins as ${r.role}`],
   ['updatePeople', 'Update titles, departments and details of existing users', (r) => `${r.name}: ${Object.entries(r.changes).filter(([k]) => k !== 'linked').map(([k, [from, to]]) => `${k} ${from ? `${from} → ` : ''}${to}`).join(', ') || 'link to directory'}`],
   ['reportingLines', 'Set reporting lines (who reports to whom)', (r) => `${r.name} → ${r.manager}${r.from ? ` (was ${r.from})` : ''}`],
-  ['leavers', 'Disable people who left or whose account is disabled', (r) => `${r.name} - ${r.reason}`],
+  ['leavers', 'Disable people who left or whose account is disabled', (r) => {
+    const owns = Object.entries(r.owns || {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`);
+    return `${r.name} - ${r.reason}${owns.length ? ` · still owns ${owns.join(', ')}` : ''}`;
+  }],
+  ['seats', 'Record Microsoft 365 Copilot seats per department (license tracking)', (r) => `${r.department}: ${r.seats} seat${r.seats > 1 ? 's' : ''}`],
+  ['communities', 'Create or update communities from directory groups', (r) => `${r.name} · ${r.members} members · ${r.action}`],
+  ['waves', 'Add a rollout wave for each department that has none', (r) => `${r.department} · ${r.people} people`],
 ];
 
 function Sync({ tenantId, dir, onChanged }) {
   const { notify, refresh } = useApp();
   const plan = useApi(`/tenants/${tenantId}/directory/plan`);
-  const [picked, setPicked] = useState({ businessUnits: true, newPeople: true, updatePeople: true, reportingLines: true, leavers: false });
+  const [picked, setPicked] = useState({ businessUnits: true, newPeople: true, updatePeople: true, reportingLines: true, leavers: false, seats: true, communities: true, waves: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const c = dir.connection;
@@ -135,7 +141,7 @@ function Rules({ tenantId, dir, roleOptions, projects, onChanged }) {
   const groups = dir.groups;
   const roleOf = (gid) => o.groupRoles.find((r) => r.groupId === gid)?.role || '';
   const setRole = (gid, role) => setO({ ...o, groupRoles: [...o.groupRoles.filter((r) => r.groupId !== gid), ...(role ? [{ groupId: gid, role }] : [])] });
-  const toggle = (key, id) => setO({ ...o, [key]: o[key].includes(id) ? o[key].filter((x) => x !== id) : [...o[key], id] });
+  const toggle = (key, id) => setO({ ...o, [key]: (o[key] || []).includes(id) ? o[key].filter((x) => x !== id) : [...(o[key] || []), id] });
   return (
     <Card title="Rules for adding people" subtitle="These decide who the sync proposes to add and what role they get.">
       <div className="space-y-4 max-w-2xl">
@@ -151,6 +157,13 @@ function Rules({ tenantId, dir, roleOptions, projects, onChanged }) {
           {groups.length ? (
             <div className="max-h-40 overflow-y-auto border border-slate-300 rounded-lg p-2 grid sm:grid-cols-2 gap-1">
               {groups.map((g) => <label key={g.id} className="flex gap-2 text-sm items-center"><input type="checkbox" checked={o.importGroupIds.includes(g.id)} onChange={() => toggle('importGroupIds', g.id)} /><span className="truncate">{g.name} <span className="text-slate-400">({g.memberCount ?? '?'})</span></span></label>)}
+            </div>
+          ) : <p className="text-xs text-slate-500">Groups appear after the first sync.</p>}
+        </Field>
+        <Field label="Make these groups communities" hint="Each ticked group becomes a community in your projects, and its members are kept in step with the group.">
+          {groups.length ? (
+            <div className="max-h-40 overflow-y-auto border border-slate-300 rounded-lg p-2 grid sm:grid-cols-2 gap-1">
+              {groups.map((g) => <label key={g.id} className="flex gap-2 text-sm items-center"><input type="checkbox" checked={(o.communityGroupIds || []).includes(g.id)} onChange={() => toggle('communityGroupIds', g.id)} /><span className="truncate">{g.name}</span></label>)}
             </div>
           ) : <p className="text-xs text-slate-500">Groups appear after the first sync.</p>}
         </Field>
@@ -235,7 +248,31 @@ const Bars = ({ rows, max = 12 }) => {
   return <ul className="space-y-1.5">{top.map((r) => <li key={r.name} className="text-xs"><div className="flex justify-between"><span className="truncate">{r.name}</span><span className="tabular-nums text-slate-500">{r.people}</span></div><div className="h-1.5 rounded bg-slate-100"><div className="h-1.5 rounded bg-indigo-500" style={{ width: `${(r.people / peak) * 100}%` }} /></div></li>)}</ul>;
 };
 
-function Insights({ s }) {
+const money = (n) => `$${Number(n || 0).toLocaleString()}`;
+
+function CostCenters({ tenantId }) {
+  const { data, error } = useApi(`/tenants/${tenantId}/directory/cost-centers`);
+  if (error || !data) return null;
+  return (
+    <Card title="AI cost by cost center (last 30 days)" subtitle="Spend is recorded per business unit and shared between cost centers by the people in each department.">
+      <Table dense rows={data.map((r) => ({ ...r, id: r.costCenter }))} columns={[
+        { key: 'costCenter', label: 'Cost center', render: (r) => <span className="font-medium">{r.costCenter}</span> }, { key: 'people', label: 'People', right: true },
+        { key: 'copilotSeats', label: 'Copilot seats', right: true }, { key: 'licenseCost', label: 'Licenses / month', right: true, render: (r) => money(r.licenseCost) },
+        { key: 'tokenCost', label: 'Usage cost', right: true, render: (r) => money(r.tokenCost) }, { key: 'total', label: 'Total', right: true, render: (r) => <b>{money(r.total)}</b> },
+      ]} />
+    </Card>
+  );
+}
+
+function downloadCsv(rows) {
+  const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [['Name', 'Email', 'Department', 'Last sign-in', 'Copilot', 'Licenses'], ...rows.map((r) => [r.name, r.email, r.department, r.lastSignIn ? r.lastSignIn.slice(0, 10) : 'never', r.copilot ? 'yes' : 'no', r.licenses.join('; ')])].map((l) => l.map(cell).join(','));
+  const href = URL.createObjectURL(new Blob([`﻿${lines.join('\n')}`], { type: 'text/csv' }));
+  Object.assign(document.createElement('a'), { href, download: 'licensed-but-inactive.csv' }).click();
+  URL.revokeObjectURL(href);
+}
+
+function Insights({ s, tenantId }) {
   if (!s) return <Card><Empty title="No data yet">Press Sync now on the Sync tab.</Empty></Card>;
   const stat = (label, value, note) => <div className="rounded-xl border border-slate-200 p-3"><div className="text-xs text-slate-500">{label}</div><div className="text-2xl font-semibold text-slate-900">{value}</div>{note && <div className="text-[11px] text-slate-400">{note}</div>}</div>;
   return (
@@ -250,6 +287,17 @@ function Insights({ s }) {
         <Card title="Licenses">{s.licenses.length ? <Bars rows={s.licenses} /> : <p className="text-xs text-slate-500">No license data.</p>}</Card>
         <Card title="People by country"><Bars rows={s.countries} /></Card>
       </div>
+      <Card title="Licensed but not signed in for 90 days" subtitle={s.hasSignInData ? `${s.licensedInactiveCount} people hold a license and have not signed in. This is Microsoft Entra's last sign-in, not Copilot usage itself. Good people to contact before the next renewal.` : 'Needs the last sign-in permission (AuditLog.Read.All, Entra ID P1). See the Connection tab.'}
+        actions={s.licensedInactive.length > 0 && <Button size="sm" variant="secondary" onClick={() => downloadCsv(s.licensedInactive)}>Download CSV</Button>}>
+        {s.licensedInactive.length ? (
+          <Table dense rows={s.licensedInactive.slice(0, 50).map((r) => ({ ...r, id: r.email }))} columns={[
+            { key: 'name', label: 'Name', render: (r) => <span className="font-medium">{r.name}</span> }, { key: 'department', label: 'Department' },
+            { key: 'lastSignIn', label: 'Last sign-in', render: (r) => (r.lastSignIn ? r.lastSignIn.slice(0, 10) : 'never') },
+            { key: 'copilot', label: 'License', render: (r) => (r.copilot ? <Badge tone="indigo">Copilot</Badge> : <span className="text-xs text-slate-500">{r.licenses.slice(0, 2).join(', ')}</span>) },
+          ]} />
+        ) : <p className="text-xs text-slate-500">Nobody to list.</p>}
+      </Card>
+      <CostCenters tenantId={tenantId} />
     </div>
   );
 }
@@ -275,7 +323,7 @@ export default function DirectoryPanel({ tenantId, data: overview }) {
       {active === 'rules' && <Rules key={JSON.stringify(d.connection?.options)} tenantId={tenantId} dir={d} roleOptions={overview.roleOptions || []} projects={overview.projects} onChanged={dir.reload} />}
       {active === 'chart' && (synced ? <OrgChart tenantId={tenantId} /> : <Card><Empty title="Sync the directory first">Use Sync & changes.</Empty></Card>)}
       {active === 'people' && (synced ? <People tenantId={tenantId} departments={d.summary.departments} /> : <Card><Empty title="Sync the directory first">Use Sync & changes.</Empty></Card>)}
-      {active === 'insights' && <Insights s={d.summary} />}
+      {active === 'insights' && <Insights s={d.summary} tenantId={tenantId} />}
     </div>
   );
 }

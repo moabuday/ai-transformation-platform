@@ -35,6 +35,7 @@ export const DEFAULT_OPTIONS = {
   groupRoles: [], // [{ groupId, role }] first match decides a new person's role
   defaultRole: 'end_user',
   defaultProjectIds: [],
+  communityGroupIds: [], // directory groups that become communities (members kept in step)
   autoRefresh: true, // refreshes the mirror daily; never changes platform users
 };
 
@@ -203,11 +204,25 @@ export async function syncDirectory(conn, { actor } = {}) {
     const stats = { people: people.length, groups: groups.length, added: p.added, changed: p.changed, removed: p.removed };
     db.update('directoryConnection', conn.id, { lastSyncAt: now, lastStatus: 'ok', lastError: null, lastStats: stats, lastWarnings: warnings.slice(0, 10) });
     emit('directory.synced', { tenantId: t, entity: 'directory', record: { people: people.length, groups: groups.length }, actor: actor || { id: 'directory', name: 'Directory sync', role: 'integration' } });
+    try { alertLeavers(t); } catch (e) { console.warn(`[directory] leaver alert ${e.message}`); }
     return { ...stats, groupChanges: g, warnings };
   } catch (e) {
     db.update('directoryConnection', conn.id, { lastSyncAt: nowIso(), lastStatus: 'error', lastError: String(e.message || e).slice(0, 500) });
     throw e.status ? e : fail(e.message);
   }
+}
+
+/**
+ * Tells subscribers (for example a Power Automate flow) once per person when someone who is leaving still owns agents,
+ * tasks, issues or KPIs, so the work can be handed over.
+ */
+function alertLeavers(tenantId) {
+  const conn = connectionOf(tenantId);
+  const seen = new Set(conn?.alertedLeavers || []);
+  const fresh = buildPlan(tenantId).leavers.filter((l) => Object.values(l.owns).some(Boolean) && !seen.has(l.email));
+  if (!fresh.length) return;
+  db.update('directoryConnection', conn.id, { alertedLeavers: [...seen, ...fresh.map((l) => l.email)] });
+  emit('directory.leaverOwnsItems', { tenantId, entity: 'directory', record: { people: fresh.map(({ name, email, reason, owns }) => ({ name, email, reason, owns })) }, actor: { id: 'directory', name: 'Directory sync', role: 'integration' } });
 }
 
 /** A role the directory may give: any built-in except the admin roles, or one of the enterprise's own. */
@@ -225,6 +240,7 @@ export function cleanOptions(o, tenantId) {
   if (Array.isArray(o.importGroupIds)) out.importGroupIds = [...new Set(o.importGroupIds.map(String))].slice(0, 200);
   if (Array.isArray(o.groupRoles)) out.groupRoles = o.groupRoles.filter((r) => r?.groupId && assignable(tenantId, r.role)).map((r) => ({ groupId: String(r.groupId), role: r.role })).slice(0, 100);
   if (o.defaultRole !== undefined) { if (!assignable(tenantId, o.defaultRole)) throw fail('Choose a valid default role', 400); out.defaultRole = o.defaultRole; }
+  if (Array.isArray(o.communityGroupIds)) out.communityGroupIds = [...new Set(o.communityGroupIds.map(String))].slice(0, 100);
   if (Array.isArray(o.defaultProjectIds)) out.defaultProjectIds = o.defaultProjectIds.filter((id) => db.get('project', id)?.tenantId === tenantId);
   return out;
 }
@@ -245,8 +261,27 @@ export function saveConnection(tenantId, { config, clientSecret, options }, acto
 
 // ---------------- Plan ----------------
 const PROFILE_TO_USER = { department: 'department', officeLocation: 'officeLocation', country: 'country', employeeType: 'employeeType', costCenter: 'costCenter', employeeId: 'employeeId' };
-export const CATEGORIES = ['businessUnits', 'newPeople', 'updatePeople', 'reportingLines', 'leavers'];
+export const CATEGORIES = ['businessUnits', 'newPeople', 'updatePeople', 'reportingLines', 'leavers', 'seats', 'communities', 'waves'];
 const lc = (s) => String(s || '').trim().toLowerCase();
+
+/** Projects that directory-driven records (communities, seats, waves) are written to. */
+const targetProjects = (tenantId, options) => {
+  const all = db.where('project', (p) => p.tenantId === tenantId);
+  return options.defaultProjectIds?.length ? all.filter((p) => options.defaultProjectIds.includes(p.id)) : all;
+};
+/** The enterprise's Microsoft 365 Copilot entry in the AI tech stack, if it has one. */
+const copilotStack = (tenantId) => db.where('techStack', (t) => t.tenantId === tenantId && /copilot/i.test(t.name) && /365|microsoft/i.test(`${t.name} ${t.vendor}`))[0] || null;
+
+/** What a person who is leaving still owns on the platform. */
+function ownedBy(tenantId, userId) {
+  const mine = (coll, pred = () => true) => db.where(coll, (r) => r.tenantId === tenantId && pred(r)).length;
+  return {
+    agents: mine('agent', (a) => a.ownerId === userId),
+    tasks: mine('task', (t) => t.assigneeId === userId && t.status !== 'Done'),
+    issues: mine('issue', (i) => i.assigneeId === userId && !['Resolved', 'Closed'].includes(i.status)),
+    kpis: mine('kpi', (k) => k.ownerId === userId),
+  };
+}
 
 function roleFor(options, person) {
   const hit = (options.groupRoles || []).find((r) => person.groupIds.includes(r.groupId));
@@ -302,8 +337,33 @@ export function buildPlan(tenantId) {
   const newLines = creatable.filter((p) => byEmail.has(managerEmail(p)) || creatableEmails.has(managerEmail(p))).map((p) => ({ email: p.email, name: p.name, manager: personByOid.get(p.managerOid).name, managerEmail: managerEmail(p), from: '' }));
 
   const protectedRole = (u) => ['platform_admin', 'enterprise_admin'].includes(u.role);
-  const leavers = matched.filter(({ p, u }) => !u.disabled && !protectedRole(u) && !p.enabled).map(({ u }) => ({ email: u.email, name: u.name, reason: 'Account disabled in the directory' }))
-    .concat(users.filter((u) => u.directoryOid && !u.disabled && !protectedRole(u) && personByOid.get(u.directoryOid)?.removed).map((u) => ({ email: u.email, name: u.name, reason: 'Removed from the directory' })));
+  const leavers = matched.filter(({ p, u }) => !u.disabled && !protectedRole(u) && !p.enabled).map(({ u }) => ({ id: u.id, email: u.email, name: u.name, reason: 'Account disabled in the directory' }))
+    .concat(users.filter((u) => u.directoryOid && !u.disabled && !protectedRole(u) && personByOid.get(u.directoryOid)?.removed).map((u) => ({ id: u.id, email: u.email, name: u.name, reason: 'Removed from the directory' })))
+    .map(({ id, ...l }) => ({ ...l, owns: ownedBy(tenantId, id) }));
+
+  // Copilot seats per department, communities from groups, and a rollout wave per department.
+  const projects = targetProjects(tenantId, options);
+  const stack = copilotStack(tenantId);
+  const seatCount = new Map();
+  for (const p of live) if (p.enabled && p.hasCopilot && p.department.trim()) seatCount.set(lc(p.department), { department: p.department.trim(), seats: (seatCount.get(lc(p.department))?.seats || 0) + 1 });
+  const seats = !projects.length ? [] : [...seatCount].filter(([k, s]) => {
+    const bu = buByName.get(k);
+    return !(stack && bu && projects.every((pr) => db.where('licenseAllocation', (l) => l.tenantId === tenantId && l.projectId === pr.id && l.techStackId === stack.id && l.buId === bu.id && l.licensedSeats === s.seats).length));
+  }).map(([, s]) => s);
+
+  const groupByOid = new Map(db.where('directoryGroup', (g) => g.tenantId === tenantId && !g.removed).map((g) => [g.oid, g]));
+  const communities = !projects.length ? [] : (options.communityGroupIds || []).map((oid) => groupByOid.get(oid)).filter(Boolean).map((g) => {
+    const emails = live.filter((p) => p.groupIds.includes(g.oid) && (byEmail.has(p.email) || creatableEmails.has(p.email))).map((p) => p.email);
+    const wanted = new Set(emails.map((e) => byEmail.get(e)?.id));
+    const existing = projects.map((pr) => db.where('community', (c) => c.tenantId === tenantId && c.projectId === pr.id && c.groupOid === g.oid)[0]);
+    const stale = existing.some((c) => !c || (c.memberIds || []).length !== wanted.size || (c.memberIds || []).some((id) => !wanted.has(id)));
+    return { name: g.name, groupOid: g.oid, members: emails.length, action: existing.every((c) => !c) ? 'create' : 'update', stale };
+  }).filter((r) => r.stale && r.members > 0).map(({ stale, ...r }) => r);
+
+  const waves = [...departments].filter(([k]) => {
+    const bu = buByName.get(k);
+    return projects.some((pr) => !bu || !db.where('scalingWave', (w) => w.tenantId === tenantId && w.projectId === pr.id && (w.buIds || []).includes(bu.id)).length);
+  }).map(([, v]) => ({ department: v.name, people: v.count })).sort((a, b) => b.people - a.people).slice(0, 30);
 
   return {
     options, connected: !!conn, syncedAt: conn?.lastSyncAt || null,
@@ -311,7 +371,7 @@ export function buildPlan(tenantId) {
     newPeople: creatable.map((p) => ({ email: p.email, name: p.name, title: p.title, department: p.department, role: roleFor(options, p) })),
     updatePeople: updates,
     reportingLines: [...lines, ...newLines],
-    leavers,
+    leavers, seats, communities, waves,
     notes: { notInScope: eligible.length - candidates.length, registeredElsewhere: takenElsewhere.map((p) => p.email) },
   };
 }
@@ -322,7 +382,7 @@ export function applyPlan(tenantId, include, actor) {
   if (!want.size) throw fail('Choose what to apply', 400);
   const plan = buildPlan(tenantId);
   const opts = plan.options;
-  const done = { businessUnits: 0, newPeople: 0, updatePeople: 0, reportingLines: 0, leavers: 0 };
+  const done = { businessUnits: 0, newPeople: 0, updatePeople: 0, reportingLines: 0, leavers: 0, seats: 0, communities: 0, waves: 0 };
   const repo = scoped({ tenantId });
   const now = nowIso();
 
@@ -373,6 +433,48 @@ export function applyPlan(tenantId, include, actor) {
       if (u) { db.update('user', u.id, { disabled: true, disabledReason: l.reason }); done.leavers++; }
     }
   }
+  const projects = targetProjects(tenantId, opts);
+  const buNamed = (name) => db.where('businessUnit', (b) => b.tenantId === tenantId && lc(b.name) === lc(name))[0];
+  if (want.has('seats') && plan.seats.length) {
+    const stack = copilotStack(tenantId) || repo.insert('techStack', { id: uid('ts'), name: 'Microsoft 365 Copilot', vendor: 'Microsoft', category: 'Assistant', models: [], status: 'Active', source: 'directory' });
+    for (const pr of projects) {
+      const r = scoped({ tenantId, projectId: pr.id });
+      for (const s of plan.seats) {
+        const bu = buNamed(s.department);
+        if (!bu) continue;
+        const cur = r.list('licenseAllocation', (l) => l.techStackId === stack.id && l.buId === bu.id)[0];
+        if (cur) r.update('licenseAllocation', cur.id, { licensedSeats: s.seats });
+        else r.insert('licenseAllocation', { id: uid('lic'), techStackId: stack.id, buId: bu.id, licensedSeats: s.seats, monthlyCostPerSeat: null, source: 'directory' });
+        done.seats++;
+      }
+    }
+  }
+  if (want.has('communities')) {
+    const live = db.where('directoryPerson', (p) => p.tenantId === tenantId && !p.removed);
+    const idByEmail = new Map(db.where('user', (u) => u.tenantId === tenantId).map((u) => [lc(u.email), u.id]));
+    for (const c of plan.communities) {
+      const memberIds = live.filter((p) => p.groupIds.includes(c.groupOid)).map((p) => idByEmail.get(p.email)).filter(Boolean);
+      for (const pr of projects) {
+        const r = scoped({ tenantId, projectId: pr.id });
+        const cur = r.list('community', (x) => x.groupOid === c.groupOid)[0];
+        if (cur) r.update('community', cur.id, { memberIds });
+        else r.insert('community', { id: uid('com'), name: c.name, type: 'Directory group', buId: null, memberIds, description: `Kept in step with the directory group "${c.name}"`, groupOid: c.groupOid, source: 'directory' });
+      }
+      done.communities++;
+    }
+  }
+  if (want.has('waves')) {
+    for (const w of plan.waves) {
+      const bu = buNamed(w.department);
+      if (!bu) continue;
+      for (const pr of projects) {
+        const r = scoped({ tenantId, projectId: pr.id });
+        if (r.list('scalingWave', (x) => (x.buIds || []).includes(bu.id)).length) continue;
+        r.insert('scalingWave', { id: uid('wav'), name: `${bu.name} rollout`, buIds: [bu.id], targetUsers: w.people, onboardedUsers: 0, status: 'Planned', source: 'directory' });
+      }
+      done.waves++;
+    }
+  }
   emit('directory.applied', { tenantId, entity: 'directory', record: done, actor });
   return done;
 }
@@ -394,13 +496,53 @@ export function summary(tenantId) {
   };
   const stale = Date.now() - 90 * 86400000;
   const withSignIn = live.filter((p) => p.lastSignIn);
+  // People who hold a license but have not signed in for 90 days (Copilot licenses first). Sign-in is Entra's, not Copilot's own usage.
+  const idle = !withSignIn.length ? [] : live.filter((p) => p.enabled && p.userType !== 'Guest' && p.licenses.length && (!p.lastSignIn || new Date(p.lastSignIn).getTime() < stale))
+    .sort((a, b) => (b.hasCopilot - a.hasCopilot) || String(a.lastSignIn).localeCompare(String(b.lastSignIn)));
   return {
+    licensedInactiveCount: idle.length,
+    licensedInactive: idle.slice(0, 200).map((p) => ({ name: p.name, email: p.email, department: p.department, lastSignIn: p.lastSignIn, copilot: p.hasCopilot, licenses: p.licenses })),
     people: live.length, enabled: live.filter((p) => p.enabled).length, disabled: live.filter((p) => !p.enabled).length, guests: live.filter((p) => p.userType === 'Guest').length,
     withManager: live.filter((p) => p.managerOid).length, copilotLicensed: live.filter((p) => p.hasCopilot).length,
     inactive90d: withSignIn.filter((p) => p.enabled && new Date(p.lastSignIn).getTime() < stale).length, hasSignInData: withSignIn.length > 0,
     departments: count((p) => p.department), countries: count((p) => p.country), licenses: count((p) => p.licenses),
     copilotByDepartment: count((p) => (p.hasCopilot ? p.department || 'No department' : null)),
   };
+}
+
+/**
+ * AI spend of the last 30 days per cost center. Usage and licenses are recorded per business unit, so each business
+ * unit's spend is shared between cost centers in proportion to the cost centers of the people in that department.
+ */
+export function costCenters(tenantId) {
+  const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const people = db.where('directoryPerson', (p) => p.tenantId === tenantId && !p.removed && p.enabled);
+  const bus = db.where('businessUnit', (b) => b.tenantId === tenantId);
+  const rows = new Map();
+  const row = (cc) => { if (!rows.has(cc)) rows.set(cc, { costCenter: cc, people: 0, copilotSeats: 0, tokenCost: 0, licenseCost: 0 }); return rows.get(cc); };
+  for (const p of people) { const r = row(p.costCenter || '(none)'); r.people++; if (p.hasCopilot) r.copilotSeats++; }
+  for (const bu of bus) {
+    const inBu = people.filter((p) => lc(p.department) === lc(bu.name));
+    if (!inBu.length) continue;
+    const token = db.where('usageRecord', (r) => r.tenantId === tenantId && r.buId === bu.id && r.date > since).reduce((n, r) => n + (r.cost || 0), 0);
+    const license = db.where('licenseAllocation', (l) => l.tenantId === tenantId && l.buId === bu.id).reduce((n, l) => n + (l.licensedSeats || 0) * (l.monthlyCostPerSeat || 0), 0);
+    for (const p of inBu) { const r = row(p.costCenter || '(none)'); r.tokenCost += token / inBu.length; r.licenseCost += license / inBu.length; }
+  }
+  return [...rows.values()].map((r) => ({ ...r, tokenCost: Math.round(r.tokenCost), licenseCost: Math.round(r.licenseCost), total: Math.round(r.tokenCost + r.licenseCost) })).sort((a, b) => b.total - a.total || b.people - a.people);
+}
+
+/** Everyone who reports to a person, directly or through others (reporting lines set by the directory or by hand). */
+export function reportsOf(tenantId, userId) {
+  const users = db.where('user', (u) => u.tenantId === tenantId && !u.disabled);
+  const kids = new Map();
+  for (const u of users) if (u.managerId) kids.set(u.managerId, [...(kids.get(u.managerId) || []), u]);
+  const out = [];
+  const seen = new Set([userId]);
+  let level = [userId];
+  for (let depth = 1; depth <= 6 && level.length; depth++) {
+    level = level.flatMap((id) => kids.get(id) || []).filter((u) => !seen.has(u.id)).map((u) => { seen.add(u.id); out.push({ user: u, depth }); return u.id; });
+  }
+  return out;
 }
 
 // ---------------- Daily refresh ----------------
