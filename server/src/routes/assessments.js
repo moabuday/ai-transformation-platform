@@ -5,6 +5,9 @@ import { DIMENSIONS, QUESTION_BANK, stakeholderGroupForRole } from '../config/as
 import { HttpError, projectParam, requireAccess, actorOf } from '../middleware/context.js';
 import { emit } from '../services/events.js';
 import { projectUsers, resolveTargets, readiness, assessmentCompletion } from '../services/metrics.js';
+import { featureOn } from '../services/features.js';
+import { usersById, groupMembers, provision } from '../services/directory.js';
+import { canSetup } from './directory.js';
 
 export const assessments = Router();
 assessments.param('projectId', projectParam);
@@ -54,27 +57,74 @@ assessments.get('/projects/:projectId/assessment-assignments', (req, res) => {
  * Assign one or more templates to specific users, roles, BUs and/or communities.
  * Body: { templateIds: [...] } (or legacy { templateId }) - one assignment is created per template.
  */
-assessments.post('/projects/:projectId/assessment-assignments', requireAccess('assessments', 'manage'), (req, res) => {
-  const { templateId, templateIds, title, dueDate, targets = {}, isBaseline = false } = req.body;
-  const ids = [...new Set((Array.isArray(templateIds) && templateIds.length ? templateIds : [templateId]).filter(Boolean))];
-  if (!ids.length) throw new HttpError(400, 'Select at least one assessment template');
-  const available = templatesFor(req.ctx);
-  const tpls = ids.map((id) => available.find((t) => t.id === id));
-  if (tpls.some((t) => !t)) throw new HttpError(404, 'Template not found');
-  const cleanTargets = { userIds: targets.userIds || [], roles: targets.roles || [], buIds: targets.buIds || [], communityIds: targets.communityIds || [] };
-  if (!Object.values(cleanTargets).some((v) => v.length)) throw new HttpError(400, 'Choose at least one target (role, business unit, community or user)');
-  const users = projectUsers(req.ctx.project);
-  const communities = req.ctx.repo.list('community');
-  const created = tpls.map((tpl) => {
-    const a = req.ctx.repo.insert('assessmentAssignment', {
-      id: uid('asg'), templateId: tpl.id, title: title ? (tpls.length > 1 ? `${title} – ${tpl.name}` : title) : tpl.name, dueDate: dueDate || null, isBaseline: !!isBaseline,
-      targets: cleanTargets, assignedBy: req.user.id, assignedByName: req.user.name, status: 'Open',
+/**
+ * People picked from the company directory (Entra ID): single people and whole groups, read at assignment time.
+ * Those already in the project are targeted. With Enterprise Setup rights, the rest are added to the platform
+ * (SSO default role) and to this project; otherwise they are reported as not added.
+ */
+async function directoryTargets(req, targets) {
+  const entraUserIds = Array.isArray(targets.entraUserIds) ? targets.entraUserIds : [];
+  const groups = (Array.isArray(targets.entraGroups) ? targets.entraGroups : []).filter((g) => g?.id).slice(0, 20);
+  if (!entraUserIds.length && !groups.length) return { userIds: [], groups: [], notAdded: [] };
+  const t = db.get('tenant', req.ctx.tenantId);
+  if (!featureOn(t.id, 'sso')) throw new HttpError(403, 'Identity & SSO is not switched on for this organization');
+  const people = new Map();
+  for (const p of await usersById(t, entraUserIds)) people.set(p.id, p);
+  const groupInfo = [];
+  for (const g of groups) {
+    const m = await groupMembers(t, g.id);
+    for (const p of m.users) people.set(p.id, p);
+    groupInfo.push({ id: g.id, name: String(g.name || 'Group').slice(0, 200), memberCount: m.users.length });
+  }
+  const inProject = new Map(projectUsers(req.ctx.project).map((u) => [(u.email || '').toLowerCase(), u]));
+  const ids = [];
+  const missing = [];
+  for (const p of people.values()) {
+    const u = inProject.get(p.email);
+    if (u) ids.push(u.id); else missing.push(p);
+  }
+  let notAdded = [];
+  if (missing.length && canSetup(req.user, t.id)) {
+    const role = t.sso?.defaultRole || 'end_user';
+    const r = provision(t, missing, { role, allProjects: isFullVisibility(role) }, [req.ctx.projectId]);
+    for (const rec of r.created) emit('user.created', { tenantId: t.id, entity: 'users', record: rec, actor: actorOf(req) });
+    ids.push(...r.created.map((u) => u.id), ...r.existing.map((u) => u.id));
+    notAdded = r.skipped;
+  } else {
+    notAdded = missing.map((p) => ({ email: p.email, reason: 'Not a user of this project yet' }));
+  }
+  return { userIds: ids, groups: groupInfo, notAdded };
+}
+
+assessments.post('/projects/:projectId/assessment-assignments', requireAccess('assessments', 'manage'), async (req, res, next) => {
+  try {
+    const { templateId, templateIds, title, dueDate, targets = {}, isBaseline = false } = req.body;
+    const ids = [...new Set((Array.isArray(templateIds) && templateIds.length ? templateIds : [templateId]).filter(Boolean))];
+    if (!ids.length) throw new HttpError(400, 'Select at least one assessment template');
+    const available = templatesFor(req.ctx);
+    const tpls = ids.map((id) => available.find((t) => t.id === id));
+    if (tpls.some((t) => !t)) throw new HttpError(404, 'Template not found');
+    const fromDirectory = await directoryTargets(req, targets);
+    const cleanTargets = {
+      userIds: [...new Set([...(targets.userIds || []), ...fromDirectory.userIds])], roles: targets.roles || [], buIds: targets.buIds || [], communityIds: targets.communityIds || [],
+      ...(fromDirectory.groups.length ? { entraGroups: fromDirectory.groups } : {}),
+    };
+    if (!['userIds', 'roles', 'buIds', 'communityIds'].some((k) => cleanTargets[k].length)) {
+      throw new HttpError(400, fromDirectory.notAdded.length ? 'None of the people you picked from the directory are users of this project yet. Ask an Enterprise Admin to add them.' : 'Choose at least one target (role, business unit, community, user or directory group)');
+    }
+    const users = projectUsers(req.ctx.project);
+    const communities = req.ctx.repo.list('community');
+    const created = tpls.map((tpl) => {
+      const a = req.ctx.repo.insert('assessmentAssignment', {
+        id: uid('asg'), templateId: tpl.id, title: title ? (tpls.length > 1 ? `${title} – ${tpl.name}` : title) : tpl.name, dueDate: dueDate || null, isBaseline: !!isBaseline,
+        targets: cleanTargets, assignedBy: req.user.id, assignedByName: req.user.name, status: 'Open',
+      });
+      const recipients = resolveTargets(a, users, communities).map((id) => users.find((u) => u.id === id)).map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role }));
+      emit('assessment.assigned', { tenantId: req.ctx.tenantId, projectId: req.ctx.projectId, entity: 'assessmentAssignment', record: a, actor: actorOf(req), data: { ...a, templateName: tpl.name, recipients } });
+      return { ...a, recipientCount: recipients.length };
     });
-    const recipients = resolveTargets(a, users, communities).map((id) => users.find((u) => u.id === id)).map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role }));
-    emit('assessment.assigned', { tenantId: req.ctx.tenantId, projectId: req.ctx.projectId, entity: 'assessmentAssignment', record: a, actor: actorOf(req), data: { ...a, templateName: tpl.name, recipients } });
-    return { ...a, recipientCount: recipients.length };
-  });
-  res.status(201).json({ ...created[0], assignments: created, assignmentCount: created.length, recipientCount: created[0].recipientCount });
+    res.status(201).json({ ...created[0], assignments: created, assignmentCount: created.length, recipientCount: created[0].recipientCount, notAdded: fromDirectory.notAdded });
+  } catch (e) { next(e); }
 });
 
 /** Assessments assigned to the current user. */

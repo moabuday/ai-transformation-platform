@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Pencil } from 'lucide-react';
+import { Plus, Pencil, Network } from 'lucide-react';
 import { api, fmt } from '../api.js';
 import { useApp, useApi } from '../context/AppContext.jsx';
 import { Card, Table, Button, Modal, Field, Input, Select, Textarea, Badge, Loading, ErrorBox, PageHeader, Tabs } from '../components/ui.jsx';
@@ -7,6 +7,7 @@ import { SsoPanel, PlatformAdminsPanel, EnterprisesPanel } from '../components/A
 import { FieldsManager, ConfirmDelete, RolesPanel, CustomBaselines, customInputs, splitCustom, customColumns } from '../components/SetupExtras.jsx';
 import DataStorage from '../components/DataStorage.jsx';
 import { FeaturesPanel, usePackageField } from '../components/FeaturePanels.jsx';
+import { DirectoryPanel, DirectoryImport } from '../components/Directory.jsx';
 
 function QuickForm({ fields, onSubmit, submitLabel = 'Create' }) {
   const [v, setV] = useState(() => Object.fromEntries(fields.map((f) => [f.key, f.default ?? (f.multi ? [] : '')])));
@@ -47,6 +48,8 @@ export default function Setup() {
   const isPlatformAdmin = user.role === 'platform_admin';
   const canComm = !!access.setup?.contribute;
   const packageField = usePackageField();
+  const dir = useApi(`/tenants/${tenantId}/directory`, { skip: !canSetup });
+  const [importing, setImporting] = useState(false);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox error={error} />;
 
@@ -158,6 +161,7 @@ export default function Setup() {
       ]} />
 
       {tab === 'sso' && canSetup && features.sso && <SsoPanel key={JSON.stringify(data.sso)} tenantId={tenantId} data={data} onSaved={reload} />}
+      {tab === 'sso' && canSetup && features.sso && <DirectoryPanel tenantId={tenantId} entraTenantId={data.sso?.entraTenantId || ''} ssoProvider={data.sso?.provider} />}
       {tab === 'features' && isPlatformAdmin && <FeaturesPanel />}
       {tab === 'storage' && data.canManageSettings && features.externalStorage && <DataStorage key={tenantId} tenantId={tenantId} onChanged={() => { reload(); refresh(); }} />}
       {tab === 'enterprises' && isPlatformAdmin && <EnterprisesPanel />}
@@ -183,9 +187,9 @@ export default function Setup() {
         ...customColumns(defs.techStack), editColumn('stack'),
       ]} empty="No AI tools configured yet (e.g. Microsoft 365 Copilot, Copilot Studio, Claude, Azure OpenAI)" /></Card>}
 
-      {tab === 'users' && <Card title="Users & roles" subtitle={data.sso?.enabled ? `Company SSO is on for ${data.sso.domains.join(', ')} - those users are created automatically on first sign-in${data.sso.autoProvision ? '' : ' (JIT provisioning off: add them here first)'}. Others: invite by email.` : 'Invite people by email - they sign in with that email. Admins, Steering, Transformation Leads and Change Managers see all projects.'} actions={<div className="flex gap-2">{fieldsButton('user', 'Users')}{add('user')}</div>}><Table dense rows={data.users} onRowClick={canSetup ? (r) => (r.role === 'enterprise_admin' && !roleOpts.some((o) => o.value === 'enterprise_admin') ? notify('Only Platform or Enterprise Admins can change an Enterprise Admin', 'error') : setEditUser(r)) : undefined} columns={[
+      {tab === 'users' && <Card title="Users & roles" subtitle={data.sso?.enabled ? `Company SSO is on for ${data.sso.domains.join(', ')} - those users are created automatically on first sign-in${data.sso.autoProvision ? '' : ' (JIT provisioning off: add them here first)'}. Others: invite by email.` : 'Invite people by email - they sign in with that email. Admins, Steering, Transformation Leads and Change Managers see all projects.'} actions={<div className="flex gap-2">{fieldsButton('user', 'Users')}{canSetup && features.sso && dir.data?.connected && <Button size="sm" variant="secondary" icon={Network} onClick={() => setImporting(true)}>Add from directory</Button>}{add('user')}</div>}><Table dense rows={data.users} onRowClick={canSetup ? (r) => (r.role === 'enterprise_admin' && !roleOpts.some((o) => o.value === 'enterprise_admin') ? notify('Only Platform or Enterprise Admins can change an Enterprise Admin', 'error') : setEditUser(r)) : undefined} columns={[
         { key: 'state', label: '', render: (r) => (r.disabled ? <Badge tone="red">Disabled</Badge> : r.authUid ? <Badge tone="green">Active</Badge> : <Badge tone="amber">Invited</Badge>) },
-        { key: 'name', label: 'Name', render: (r) => <span className="font-medium">{r.name}</span> }, { key: 'email', label: 'Email', render: (r) => <span>{r.email}{r.ssoProvider && <Badge tone="blue" className="ml-1.5">SSO</Badge>}</span> }, { key: 'roleLabel', label: 'Role', render: (r) => <Badge tone={r.role === 'enterprise_admin' ? 'violet' : r.allProjects ? 'indigo' : 'slate'}>{r.roleLabel}</Badge> },
+        { key: 'name', label: 'Name', render: (r) => <span className="font-medium">{r.name}</span> }, { key: 'email', label: 'Email', render: (r) => <span>{r.email}{r.ssoProvider && <Badge tone="blue" className="ml-1.5">SSO</Badge>}{r.entraObjectId && <Badge tone="violet" className="ml-1.5">Entra</Badge>}</span> }, { key: 'roleLabel', label: 'Role', render: (r) => <Badge tone={r.role === 'enterprise_admin' ? 'violet' : r.allProjects ? 'indigo' : 'slate'}>{r.roleLabel}</Badge> },
         { key: 'title', label: 'Title' }, { key: 'buId', label: 'BU', render: (r) => data.businessUnits.find((b) => b.id === r.buId)?.name || '–' },
         { key: 'projects', label: 'Projects', render: (r) => (r.allProjects ? 'All' : (r.projectIds || []).map((id) => data.projects.find((p) => p.id === id)?.name).filter(Boolean).join(', ')) },
         ...customColumns(defs.user), userColumn,
@@ -220,6 +224,8 @@ export default function Setup() {
       <Modal open={!!edit} onClose={() => setEdit(null)} title={`Edit ${edit?.row.name || ''}`} wide>
         {edit && <QuickForm key={edit.row.id} submitLabel="Save" fields={editDef.fields} onSubmit={saveEdit(editDef.url)} />}
       </Modal>
+      {importing && <DirectoryImport tenantId={tenantId} roleOptions={roleOpts} buOptions={buOpts} projects={data.projects} defaultProjectIds={[projectId]}
+        onClose={() => setImporting(false)} onDone={(msg) => { notify(msg); setImporting(false); reload(); refresh(); }} />}
       {del && <ConfirmDelete key={del.url} target={del} onClose={() => setDel(null)} onDone={afterDelete} />}
       {fieldsFor && <FieldsManager tenantId={tenantId} kind={fieldsFor.kind} title={fieldsFor.title} defs={defs[fieldsFor.kind]} onClose={() => setFieldsFor(null)} onSaved={() => { notify('Fields saved'); setFieldsFor(null); reload(); }} />}
       <Modal open={!!editUser} onClose={() => setEditUser(null)} title={`Edit ${editUser?.name}`} wide>
