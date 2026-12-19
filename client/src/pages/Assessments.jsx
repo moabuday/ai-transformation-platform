@@ -5,6 +5,7 @@ import { api, fmt } from '../api.js';
 import { useApp, useApi } from '../context/AppContext.jsx';
 import { Card, Button, Modal, Field, Input, Select, Textarea, Badge, Loading, ErrorBox, PageHeader, Tabs, Table, Progress, Empty, cx } from '../components/ui.jsx';
 import { ChartBox, SERIES, tooltip, legend, axisProps, barRadius } from '../components/charts.jsx';
+import { DirectoryPicker } from '../components/Directory.jsx';
 
 const SCALE = ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'];
 
@@ -113,8 +114,11 @@ function Results() {
 }
 
 function Assignments({ templates }) {
-  const { access, projectId, lookups, meta, notify, role } = useApp();
+  const { access, projectId, lookups, meta, notify, role, tenant, refresh } = useApp();
   const { data, loading, reload } = useApi(`/projects/${projectId}/assessment-assignments`);
+  // Only asked when the enterprise has Identity & SSO; a 403 just hides the directory section.
+  const dir = useApi(`/projects/${projectId}/directory`, { skip: !access.assessments?.manage || tenant?.features?.sso === false });
+  const [picked, setPicked] = useState({ users: [], groups: [] });
   const [open, setOpen] = useState(false);
   const blank = { templateIds: [], title: '', dueDate: '', isBaseline: false, targets: { userIds: [], roles: [], buIds: [], communityIds: [] } };
   const [f, setF] = useState(blank);
@@ -124,8 +128,12 @@ function Assignments({ templates }) {
   const submit = async () => {
     setErr(null);
     try {
-      const r = await api(`/projects/${projectId}/assessment-assignments`, { method: 'POST', body: f });
-      notify(r.assignmentCount > 1 ? `${r.assignmentCount} assessments assigned to ${r.recipientCount} people each` : `Assigned to ${r.recipientCount} people`); setOpen(false); setF(blank); reload();
+      const body = { ...f, targets: { ...f.targets, entraUserIds: picked.users.map((u) => u.id), entraGroups: picked.groups } };
+      const r = await api(`/projects/${projectId}/assessment-assignments`, { method: 'POST', body });
+      const left = r.notAdded?.length ? ` · ${r.notAdded.length} from the directory not added (${r.notAdded[0].reason.toLowerCase()})` : '';
+      notify((r.assignmentCount > 1 ? `${r.assignmentCount} assessments assigned to ${r.recipientCount} people each` : `Assigned to ${r.recipientCount} people`) + left, left ? 'error' : undefined);
+      setOpen(false); setF(blank); setPicked({ users: [], groups: [] }); reload();
+      if (picked.users.length || picked.groups.length) refresh();
     } catch (e) { setErr(e); }
   };
   if (loading && !data) return <Loading />;
@@ -140,7 +148,7 @@ function Assignments({ templates }) {
     <Card title="Assignments & completion" actions={!!access.assessments?.manage && <Button size="sm" icon={Plus} onClick={() => setOpen(true)}>Assign assessment</Button>}>
       <Table rows={data} columns={[
         { key: 'title', label: 'Assignment', render: (r) => <div><div className="font-medium">{r.title}</div><div className="text-xs text-slate-500">{r.templateName}</div></div> },
-        { key: 'targets', label: 'Targets', render: (r) => <div className="text-xs text-slate-600">{[r.targets.roles.length && `${r.targets.roles.length} roles`, r.targets.buIds.length && `${r.targets.buIds.length} BUs`, r.targets.communityIds.length && `${r.targets.communityIds.length} communities`, r.targets.userIds.length && `${r.targets.userIds.length} users`].filter(Boolean).join(' · ')}</div> },
+        { key: 'targets', label: 'Targets', render: (r) => <div className="text-xs text-slate-600">{[r.targets.roles.length && `${r.targets.roles.length} roles`, r.targets.buIds.length && `${r.targets.buIds.length} BUs`, r.targets.communityIds.length && `${r.targets.communityIds.length} communities`, r.targets.userIds.length && `${r.targets.userIds.length} users`, r.targets.entraGroups?.length && `Entra: ${r.targets.entraGroups.map((g) => g.name).join(', ')}`].filter(Boolean).join(' · ')}</div> },
         { key: 'isBaseline', label: '', render: (r) => r.isBaseline && <Badge tone="blue">Baseline</Badge> },
         { key: 'dueDate', label: 'Due', render: (r) => fmt.date(r.dueDate) },
         { key: 'rate', label: 'Completion', render: (r) => <div className="w-44"><Progress value={r.rate} color={SERIES[0]} label={`${r.completed}/${r.targeted}`} /></div> },
@@ -174,6 +182,14 @@ function Assignments({ templates }) {
           <Pick k="communityIds" label="Communities" opts={lookups.community} />
           <Pick k="userIds" label="Specific users" opts={lookups.user} />
         </div>
+        {dir.data?.connected && (
+          <Field label="From your company directory (Entra ID)" className="mt-3">
+            <DirectoryPicker base={`/projects/${projectId}/directory`} value={picked} onChange={setPicked} />
+            <span className="block text-[11px] text-slate-400 mt-1">{dir.data.canAddUsers
+              ? 'People not yet on the platform are added as users of this project. Groups are read now, including nested groups.'
+              : 'Only people who are already users of this project are assigned. Groups are read now, including nested groups.'}</span>
+          </Field>
+        )}
         <div className="mt-3"><ErrorBox error={err} /></div>
       </Modal>
     </Card>
