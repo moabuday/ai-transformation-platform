@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import { db, uid, nowIso, trackPending } from '../db/store.js';
 import { featureOn } from './features.js';
+import { notifyFromEvent } from './notifications.js';
 
 const sseClients = new Set();
 const OUTBOX_MAX = 1000;
@@ -47,6 +48,9 @@ export function emit(type, { tenantId, projectId = null, entity = null, record =
   // Delivery is tracked so the response waits for it (serverless instances throttle CPU after responding).
   for (const sub of subs) trackPending(deliver(sub, evt, row).then(() => db.touch('outbox', row)));
 
+  // Email notifications set up by the enterprise (sent in the background from its own mailbox)
+  try { notifyFromEvent(evt); } catch (e) { console.error('Notification failed', e); }
+
   // Live UI push
   for (const c of sseClients) {
     if (c.crossTenant || c.tenantId === tenantId) {
@@ -82,6 +86,8 @@ export const EVENT_CATALOG = [
   { type: 'aitp.signoff.requested', description: 'GRC/security sign-off requested - start an Approvals flow' },
   { type: 'aitp.signoff.decided', description: 'Sign-off approved/rejected (from UI or Power Automate callback)' },
   { type: 'aitp.assessment.assigned', description: 'Assessment assigned; includes resolved recipient list for notifications' },
+  { type: 'aitp.user.created', description: 'User added in Enterprise Setup' },
+  { type: 'aitp.user.provisioned', description: 'User created automatically on first company (SSO) sign-in' },
   { type: 'aitp.assessment.submitted', description: 'Assessment response submitted' },
   { type: 'aitp.video.uploaded', description: 'Workflow video uploaded - trigger external analysis' },
   { type: 'aitp.kpi.thresholdBreached', description: 'KPI moved to at-risk/off-track status' },

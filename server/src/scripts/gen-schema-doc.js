@@ -24,6 +24,9 @@ const CORE = [
   ['workflowVideo', 'Uploaded workflow video (upload-only)', 'id, tenantId, projectId, title, buId, process, frequency, baselineMinutes, occurrencesPerMonth, toolsUsed[], painPoints, analysisLink, analysisNotes, status, file{storedName, originalName, size, mimeType}, uploadedBy'],
   ['webhookSubscription', 'Outbound webhook', 'id, tenantId, name, url, events[], secret, active'],
   ['outbox', 'Event outbox', 'id, eventType, schemaVersion, occurredAt, tenantId, projectId, entity, entityLogicalName, recordId, actor, data, deliveries[]'],
+  ['notificationSender', 'Mailbox an enterprise sends notification emails from (secret encrypted)', 'id, tenantId, type (microsoft365/smtp), config{fromAddress, fromName, replyTo, tenantId, clientId, host, port, secure, username}, secret (encrypted), enabled, verifiedAt, lastError'],
+  ['notificationRule', 'Email notification set up by an enterprise', 'id, tenantId, name, trigger, enabled, recipients{primary, roles[], emails[]}, subject, body'],
+  ['notificationLog', 'Notification emails sent (most recent 2000)', 'id, tenantId, ruleId, ruleName, trigger, eventId, projectId, to[], subject, status (sent/failed/skipped), error, sentAt'],
 ];
 
 let md = `# Data Schema (Dataverse-friendly)

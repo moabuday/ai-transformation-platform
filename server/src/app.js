@@ -18,6 +18,7 @@ import { directory } from './routes/directory.js';
 import { aiConnectors } from './routes/aiConnectors.js';
 import { agents } from './routes/agents.js';
 import { oauth, oauthCallback } from './routes/oauth.js';
+import { notifications } from './routes/notifications.js';
 
 let ready = null;
 export function ensureReady() {
@@ -85,7 +86,7 @@ export function createApp() {
   app.use('/api', publicMeta, sso, oauthCallback); // the provider redirects the browser to the callback
   app.use('/api/inbound', inbound); // API-key auth (Power Automate)
   app.use('/api', meta);
-  app.use('/api', authenticate, org, entities, timeline, assessments, videos, analytics, integrations, aiConnectors, agents, oauth, storage, features, directory);
+  app.use('/api', authenticate, org, entities, timeline, assessments, videos, analytics, integrations, aiConnectors, agents, oauth, storage, features, directory, notifications);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
   // eslint-disable-next-line no-unused-vars

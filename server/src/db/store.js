@@ -27,11 +27,12 @@ export const COLLECTIONS = [
   'assessmentTemplate', 'assessmentAssignment', 'assessmentResponse', 'workflowVideo', 'webhookSubscription', 'outbox',
   'quickWin', 'agentRequirement', 'designSpec', 'signOff', 'enablementPlan', 'kpi', 'kpiReading', 'usageRecord',
   'licenseAllocation', 'pilotCohort', 'championLog', 'issue', 'scalingWave', 'handoverItem', 'optimizationItem', 'pulseCheck',
-  'aiConnector', 'agent', 'agentModel', 'tenantStorage', 'featurePackage', 'tenantDirectory',
+  'aiConnector', 'agent', 'agentModel', 'tenantStorage', 'featurePackage', 'tenantDirectory', 'notificationSender', 'notificationRule', 'notificationLog',
 ];
 
 /** Never moved to an enterprise's own database (and never accepted from one). */
-export const CENTRAL = new Set(['tenant', 'user', 'tenantStorage', 'aiConnector', 'agentModel', 'webhookSubscription', 'featurePackage', 'tenantDirectory']);
+export const CENTRAL = new Set(['tenant', 'user', 'tenantStorage', 'aiConnector', 'agentModel', 'webhookSubscription', 'featurePackage', 'tenantDirectory',
+  'notificationSender', 'notificationRule', 'notificationLog']);
 
 let data = {};
 let saveTimer = null;

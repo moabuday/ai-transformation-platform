@@ -18,6 +18,8 @@ services:
         value: https://moabuday.github.io
       - key: FIREBASE_PROJECT_ID
         value: aitransformation-9701d
+      - key: APP_URL # web app address used in links inside notification emails
+        value: https://moabuday.github.io/ai-transformation-platform/
       - key: FIREBASE_SERVICE_ACCOUNT_B64
         sync: false # secret - paste the base64 service-account value when creating the Blueprint
       # Optional "Sign in with email" (docs/SIGN_IN.md). Add the values in the Render dashboard.
