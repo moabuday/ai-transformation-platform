@@ -5,7 +5,8 @@ import { useApp } from '../context/AppContext.jsx';
 import { Card, Button, Field, Input, Select, ErrorBox, cx } from './ui.jsx';
 import { TEMPLATES, EVENT_CHOICES } from '../flows/templates.js';
 import { CUSTOM } from '../flows/custom.js';
-import { createFlow, redirectUri } from '../flows/dataverse.js';
+import { createFlow } from '../flows/dataverse.js';
+import { usePowerSettings, EnvironmentConnect } from './PowerPlatform.jsx';
 
 const ICONS = { notify: BellRing, approval: ClipboardCheck, reminder: CalendarClock, custom: Blocks };
 const ALL_TEMPLATES = [...TEMPLATES, CUSTOM];
@@ -13,10 +14,6 @@ const ALL_TEMPLATES = [...TEMPLATES, CUSTOM];
 const resolve = (setting, values) => (typeof setting === 'function' ? setting(values) : setting);
 const link = 'text-indigo-700 underline inline-flex items-center gap-1';
 const External = ({ href, children }) => <a className={link} href={href} target="_blank" rel="noreferrer">{children}<ExternalLink size={11} /></a>;
-
-function loadSettings(key) {
-  try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; }
-}
 
 function Choice({ active, onClick, icon: Icon, title, text }) {
   return (
@@ -69,11 +66,10 @@ function CopyRow({ label, value, secret, onCopy }) {
 
 export default function FlowBuilder({ apiKey, tenantId, onConnected }) {
   const { projectId, project, notify } = useApp();
-  const settingsKey = `aitp.flowSettings.${tenantId}`;
   const [templateKey, setTemplateKey] = useState(null);
   const [values, setValues] = useState({});
   const [method, setMethod] = useState(null);
-  const [settings, setSettings] = useState(() => loadSettings(settingsKey));
+  const { settings, setSetting, ready: settingsReady } = usePowerSettings(tenantId);
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState(false);
   const [url, setUrl] = useState('');
@@ -89,11 +85,6 @@ export default function FlowBuilder({ apiKey, tenantId, onConnected }) {
   const reset = () => { setCreated(false); setUrl(''); setConnected(false); setError(null); };
   const pick = (t) => { setTemplateKey(t.key); setValues(t.defaults); setMethod(null); reset(); };
   const set = (key, value) => { setValues((v) => ({ ...v, [key]: value })); reset(); };
-  const setSetting = (key, value) => {
-    const next = { ...settings, [key]: value };
-    setSettings(next);
-    localStorage.setItem(settingsKey, JSON.stringify(next));
-  };
   const copy = (s) => { navigator.clipboard?.writeText(s); notify('Copied'); };
 
   const create = async () => {
@@ -119,7 +110,6 @@ export default function FlowBuilder({ apiKey, tenantId, onConnected }) {
 
   const sendsTest = template ? template.sendsTest?.(values) ?? template.key === 'notify' : false;
   const needsUrl = template ? resolve(template.needsUrl, values) : false;
-  const settingsReady = settings.environmentUrl && settings.directoryId && settings.clientId;
   const showConnect = needsUrl && !problem && (method === 'guide' || (method === 'auto' && created));
 
   return (
@@ -149,20 +139,7 @@ export default function FlowBuilder({ apiKey, tenantId, onConnected }) {
 
           {method === 'auto' && (
             <div className="mt-4 space-y-3 max-w-xl">
-              <details className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600">
-                <summary className="cursor-pointer font-medium text-slate-700">One-time setup (Microsoft 365 administrator)</summary>
-                <ol className="list-decimal ml-4 mt-2 space-y-1">
-                  <li>Open <External href="https://entra.microsoft.com">entra.microsoft.com</External> → App registrations → New registration.</li>
-                  <li>Under Authentication add a platform "Single-page application" with the redirect address below.</li>
-                  <li>API permissions → Add → Dynamics CRM → Delegated → user_impersonation → Grant admin consent.</li>
-                  <li>Copy the Application (client) ID and Directory (tenant) ID into the boxes below.</li>
-                  <li>In <External href="https://make.powerautomate.com">Power Automate</External> → ⚙ → Session details, copy the "Instance url". That is the environment URL.</li>
-                </ol>
-                <div className="mt-2"><CopyRow label="Redirect address" value={redirectUri()} onCopy={copy} /></div>
-              </details>
-              <Field label="Environment URL"><Input value={settings.environmentUrl || ''} placeholder="https://yourorg.crm4.dynamics.com" onChange={(e) => setSetting('environmentUrl', e.target.value)} /></Field>
-              <Field label="Directory (tenant) ID"><Input value={settings.directoryId || ''} placeholder="00000000-0000-0000-0000-000000000000" onChange={(e) => setSetting('directoryId', e.target.value)} /></Field>
-              <Field label="Application (client) ID"><Input value={settings.clientId || ''} placeholder="00000000-0000-0000-0000-000000000000" onChange={(e) => setSetting('clientId', e.target.value)} /></Field>
+              <EnvironmentConnect settings={settings} setSetting={setSetting} />
               <Button icon={Wand2} onClick={create} disabled={busy || !settingsReady || created}>{busy && !created ? 'Creating…' : 'Create flow in Power Automate'}</Button>
               {created && (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">

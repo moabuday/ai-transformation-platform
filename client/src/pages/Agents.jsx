@@ -5,6 +5,7 @@ import { useApp, useApi } from '../context/AppContext.jsx';
 import { Card, Button, Modal, Field, Input, Textarea, Select, Badge, Loading, ErrorBox, Empty, PageHeader, Tabs, cx } from '../components/ui.jsx';
 import SignInButton, { AuthChoice } from '../components/SignInButton.jsx';
 import { STARTERS, TONES, DESTINATIONS } from '../flows/agentKit.js';
+import { AgentsList, AgentPublishExtras } from '../components/PowerPlatform.jsx';
 
 function AgentForm({ initial, models, onSaved }) {
   const { projectId, notify } = useApp();
@@ -124,8 +125,8 @@ function Chat({ agent, hasModel }) {
   );
 }
 
-function Publish({ agent }) {
-  const { notify } = useApp();
+function Publish({ agent, canManage }) {
+  const { notify, project } = useApp();
   const [key, setKey] = useState(null);
   const target = DESTINATIONS.find((d) => d.key === key);
   const copy = (s) => { navigator.clipboard?.writeText(s); notify('Copied'); };
@@ -137,6 +138,7 @@ function Publish({ agent }) {
   };
   return (
     <div className="space-y-4">
+      {canManage && <AgentPublishExtras agent={agent} tenantId={project.tenantId} />}
       <Card title="Where do you want to use this agent?">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {DESTINATIONS.map((d) => (
@@ -258,7 +260,7 @@ function Models({ data, reload }) {
 }
 
 function AgentsView() {
-  const { projectId, notify } = useApp();
+  const { projectId, notify, project } = useApp();
   const { data, error, loading, reload } = useApi(`/projects/${projectId}/agents`);
   const [openId, setOpenId] = useState(null);
   const [tab, setTab] = useState('chat');
@@ -288,7 +290,7 @@ function AgentsView() {
         <Tabs value={tab} onChange={setTab} tabs={[{ key: 'chat', label: 'Chat' }, { key: 'publish', label: 'Publish' }]} />
         {/* Chat stays mounted so the conversation survives a look at the Publish tab. */}
         <div hidden={tab !== 'chat'}><Chat key={`${agent.id}:${agent.instructions}:${agent.knowledge}`} agent={agent} hasModel={data.models.length > 0} /></div>
-        {tab === 'publish' && <Publish agent={agent} />}
+        {tab === 'publish' && <Publish agent={agent} canManage={data.canManage} />}
         {formModal}
       </div>
     );
@@ -314,6 +316,7 @@ function AgentsView() {
           ))}
         </div>
       )}
+      {data.canManage && <AgentsList key={project.tenantId} tenantId={project.tenantId} />}
       {data.canManage && <Models data={data} reload={reload} />}
       {formModal}
     </div>

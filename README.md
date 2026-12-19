@@ -56,7 +56,7 @@ server/src
   services/    auth, events (outbox + signed webhooks), timeline (validation + task sync), metrics (readiness, KPIs, ROI, usage)
   routes/      meta · org · entities · timeline · assessments · videos · analytics · integrations
 client/src     pages (Login, Onboarding, Dashboard, Setup, Timeline, Assessments, Videos, …), components, context
-docs/          API.md · POWER_AUTOMATE.md · SCHEMA.md · SIGN_IN.md · DATA_STORAGE.md
+docs/          API.md · POWER_AUTOMATE.md · SCHEMA.md · SIGN_IN.md · DATA_STORAGE.md · DIRECTORY.md
 ```
 
 ### Notes

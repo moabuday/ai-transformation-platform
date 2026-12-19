@@ -6,6 +6,7 @@ import { Card, Table, Button, Modal, Field, Input, Select, Textarea, Badge, Load
 import { SsoPanel, PlatformAdminsPanel, EnterprisesPanel } from '../components/AdminPanels.jsx';
 import { FieldsManager, ConfirmDelete, RolesPanel, CustomBaselines, customInputs, splitCustom, customColumns } from '../components/SetupExtras.jsx';
 import DataStorage from '../components/DataStorage.jsx';
+import DirectoryPanel from '../components/DirectoryPanel.jsx';
 import { FeaturesPanel, usePackageField } from '../components/FeaturePanels.jsx';
 
 function QuickForm({ fields, onSubmit, submitLabel = 'Create' }) {
@@ -151,6 +152,7 @@ export default function Setup() {
         { key: 'projects', label: 'Projects', count: data.projects.length },
         { key: 'communities', label: 'Communities (this project)', count: comms.data?.length },
         { key: 'baseline', label: 'Baseline' },
+        ...(canSetup && features.directory ? [{ key: 'directory', label: 'Company directory' }] : []),
         ...(canSetup && features.sso ? [{ key: 'sso', label: 'Identity & SSO' }] : []),
         ...(data.canManageSettings && features.customRoles ? [{ key: 'roles', label: 'Roles & permissions' }] : []),
         ...(data.canManageSettings && features.externalStorage ? [{ key: 'storage', label: 'Data storage' }] : []),
@@ -158,6 +160,7 @@ export default function Setup() {
       ]} />
 
       {tab === 'sso' && canSetup && features.sso && <SsoPanel key={JSON.stringify(data.sso)} tenantId={tenantId} data={data} onSaved={reload} />}
+      {tab === 'directory' && canSetup && features.directory && <DirectoryPanel key={tenantId} tenantId={tenantId} data={data} />}
       {tab === 'features' && isPlatformAdmin && <FeaturesPanel />}
       {tab === 'storage' && data.canManageSettings && features.externalStorage && <DataStorage key={tenantId} tenantId={tenantId} onChanged={() => { reload(); refresh(); }} />}
       {tab === 'enterprises' && isPlatformAdmin && <EnterprisesPanel />}

@@ -4,6 +4,7 @@ import { api, fmt, API_BASE } from '../api.js';
 import { useApp, useApi } from '../context/AppContext.jsx';
 import { Card, Button, Modal, Field, Input, Badge, Loading, ErrorBox, PageHeader, Table, Tabs } from '../components/ui.jsx';
 import FlowBuilder from '../components/FlowBuilder.jsx';
+import { FlowsList } from '../components/PowerPlatform.jsx';
 
 const INBOUND = [
   ['POST', '/api/inbound/signoff-decision', 'Approvals flow callback', '{ "projectId": "…", "signOffId": "…", "decision": "Approved", "approverEmail": "ciso@contoso.com", "comments": "OK" }'],
@@ -35,9 +36,10 @@ export default function Integrations() {
     <div className="space-y-5">
       <PageHeader title="Power Automate & API" subtitle="Outbound signed webhooks for every domain event + API-key inbound endpoints for approvals, telemetry, KPIs and issues"
         actions={<><Button variant="secondary" icon={Send} onClick={test}>Send test event</Button><Button icon={Plus} onClick={() => setOpen(true)}>Add webhook</Button></>} />
-      <Tabs value={tab} onChange={setTab} tabs={[{ key: 'build', label: 'Create a flow' }, { key: 'connections', label: 'Connections & API key', count: data.webhooks.length }, { key: 'outbox', label: 'Event outbox', count: data.outbox.length }, { key: 'catalog', label: 'Event catalog' }, { key: 'inbound', label: 'Inbound endpoints' }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ key: 'build', label: 'Create a flow' }, { key: 'existing', label: 'Flows in your environment' },{ key: 'connections', label: 'Connections & API key', count: data.webhooks.length }, { key: 'outbox', label: 'Event outbox', count: data.outbox.length }, { key: 'catalog', label: 'Event catalog' }, { key: 'inbound', label: 'Inbound endpoints' }]} />
       {/* Kept mounted so a half-filled wizard survives a look at another tab. */}
       <div hidden={tab !== 'build'}><FlowBuilder key={projectId} apiKey={data.apiKey} tenantId={data.tenantId} onConnected={reload} /></div>
+      {tab === 'existing' && <FlowsList key={data.tenantId} tenantId={data.tenantId} />}
       {tab === 'connections' && (
         <div className="space-y-5">
           <Card title="Tenant API key" subtitle="Send as the x-aitp-api-key header from Power Automate HTTP actions (store in an environment variable / Key Vault)">

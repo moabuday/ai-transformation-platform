@@ -21,6 +21,7 @@ export const FEATURES = {
   aiConnectors: { label: 'AI connectors (automatic token sync)', kind: 'addon', requires: 'usage' },
   sso: { label: 'Identity & SSO', kind: 'addon' },
   externalStorage: { label: 'SharePoint / SQL data storage', kind: 'addon' },
+  directory: { label: 'Company directory sync (users, org chart, groups)', kind: 'addon' },
 };
 
 const BASIC = ['timeline', 'assessments', 'videos', 'adoption'];
