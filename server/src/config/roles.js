@@ -76,6 +76,7 @@ export const MODULES = {
   usage: { label: 'AI Utilization & Tokens', path: '/usage', icon: 'Cpu', phases: [3, 4, 5], view: [...FULL_VIS, 'architect'] },
   adoption: { label: 'Pilot & Adoption', path: '/adoption', icon: 'Users', phases: [4, 5], view: [...FULL_VIS, 'champion', 'architect', 'end_user'] },
   sustain: { label: 'Optimize & Sustain', path: '/sustain', icon: 'RefreshCw', phases: [5], view: [...FULL_VIS, 'architect', 'champion'] },
+  notifications: { label: 'Email Notifications', path: '/notifications', icon: 'Mail', phases: [1, 2, 3, 4, 5], alwaysOn: true, view: ['platform_admin', 'enterprise_admin', 'transformation_lead'], edit: ['platform_admin', 'enterprise_admin', 'transformation_lead'] },
   integrations: { label: 'Power Automate & API', path: '/integrations', icon: 'Webhook', phases: [1, 2, 3, 4, 5], alwaysOn: true, view: ['platform_admin', 'enterprise_admin', 'transformation_lead'] },
 };
 

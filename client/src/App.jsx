@@ -21,8 +21,9 @@ import Adoption from './pages/Adoption.jsx';
 import Sustain from './pages/Sustain.jsx';
 import Integrations from './pages/Integrations.jsx';
 import Agents from './pages/Agents.jsx';
+import Notifications from './pages/Notifications.jsx';
 
-const PAGES = { dashboard: Dashboard, setup: Setup, timeline: Timeline, assessments: Assessments, videos: Videos, pipeline: Pipeline, design: Design, roi: Roi, kpis: Kpis, usage: Usage, adoption: Adoption, sustain: Sustain, integrations: Integrations, agents: Agents };
+const PAGES = { dashboard: Dashboard, setup: Setup, timeline: Timeline, assessments: Assessments, videos: Videos, pipeline: Pipeline, design: Design, roi: Roi, kpis: Kpis, usage: Usage, adoption: Adoption, sustain: Sustain, integrations: Integrations, agents: Agents, notifications: Notifications };
 
 function Guard({ moduleKey }) {
   const { visibleModules, meta, project, user, tenant } = useApp();

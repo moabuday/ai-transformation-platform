@@ -34,6 +34,9 @@
 | workflowVideo | `aitp_workflowvideo` | Uploaded workflow video (upload-only) | id, tenantId, projectId, title, buId, process, frequency, baselineMinutes, occurrencesPerMonth, toolsUsed[], painPoints, analysisLink, analysisNotes, status, file{storedName, originalName, size, mimeType}, uploadedBy |
 | webhookSubscription | `aitp_webhooksubscription` | Outbound webhook | id, tenantId, name, url, events[], secret, active |
 | outbox | `aitp_outbox` | Event outbox | id, eventType, schemaVersion, occurredAt, tenantId, projectId, entity, entityLogicalName, recordId, actor, data, deliveries[] |
+| notificationSender | `aitp_notificationsender` | Mailbox an enterprise sends notification emails from (secret encrypted) | id, tenantId, type (microsoft365/smtp), config{fromAddress, fromName, replyTo, tenantId, clientId, host, port, secure, username}, secret (encrypted), enabled, verifiedAt, lastError |
+| notificationRule | `aitp_notificationrule` | Email notification set up by an enterprise | id, tenantId, name, trigger, enabled, recipients{primary, roles[], emails[]}, subject, body |
+| notificationLog | `aitp_notificationlog` | Notification emails sent (most recent 2000) | id, tenantId, ruleId, ruleName, trigger, eventId, projectId, to[], subject, status (sent/failed/skipped), error, sentAt |
 
 ## Log / tracking tables (metadata-driven)
 

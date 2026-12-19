@@ -19,6 +19,7 @@ const DEFAULT_ROLES = {
   videos: { contribute: withEnterpriseAdmin(MODULES.videos.edit) },
   usage: { manage: LEAD },
   integrations: { manage: LEAD },
+  notifications: { manage: LEAD },
   agents: { contribute: ROLE_KEYS, manage: LEAD },
 };
 
