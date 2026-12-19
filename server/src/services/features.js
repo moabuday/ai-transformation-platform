@@ -17,6 +17,7 @@ export const FEATURES = {
   agents: { label: 'Agent Builder', kind: 'page' },
   integrations: { label: 'Power Automate & API', kind: 'page' },
   usage: { label: 'AI Utilization & Tokens', kind: 'page' },
+  notifications: { label: 'Email notifications', kind: 'page' },
   customRoles: { label: 'Custom roles & permissions', kind: 'addon' },
   aiConnectors: { label: 'AI connectors (automatic token sync)', kind: 'addon', requires: 'usage' },
   sso: { label: 'Identity & SSO', kind: 'addon' },
@@ -25,7 +26,7 @@ export const FEATURES = {
 };
 
 const BASIC = ['timeline', 'assessments', 'videos', 'adoption'];
-const STANDARD = [...BASIC, 'pipeline', 'design', 'kpis', 'roi', 'sustain', 'customRoles'];
+const STANDARD = [...BASIC, 'pipeline', 'design', 'kpis', 'roi', 'sustain', 'customRoles', 'notifications'];
 /** Packages that always exist. The Platform Admin can rename them and change what they contain. */
 const BUILT_IN = [
   { id: 'basic', name: 'Basic', features: BASIC },

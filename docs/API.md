@@ -21,6 +21,12 @@ Base: `/api`. User calls send `x-user-id` (MVP; swap for `Authorization: Bearer 
 | PUT | `/tenants/:tenantId/fields/:kind` | Platform/Enterprise Admin: custom fields |
 | PATCH | `/tenants/:tenantId/users/:userId` | setup roles; only Platform/Enterprise Admins can grant or change `enterprise_admin` |
 | PUT | `/tenants/:tenantId/sso` | Platform/Enterprise Admin: `{enabled, provider: "microsoft"/"google", domains[], entraTenantId, autoProvision, defaultRole, defaultProjectIds[], enforce}` |
+| GET/PUT | `/tenants/:tenantId/directory` | GET: setup roles; PUT: Platform/Enterprise Admin `{clientId, secret}` connects the company directory (Entra ID), `{enabled:false}` disconnects. See DIRECTORY.md |
+| POST | `/tenants/:tenantId/directory/test` | Platform/Enterprise Admin: check an app registration without saving |
+| GET | `/tenants/:tenantId/directory/search?type=users\|groups&q=` | setup roles: search Entra people (2+ letters) or groups |
+| GET | `/tenants/:tenantId/directory/groups/:groupId/members` | setup roles: everyone in a group, nested groups included |
+| POST | `/tenants/:tenantId/directory/import` | setup roles: `{userIds[], groupIds[], role, buId, projectIds[]}` adds directory people as users |
+| GET | `/projects/:projectId/directory[/search\|/groups/:groupId/members]` | assessment managers: the same search, for assigning work |
 | GET/POST/PATCH | `/platform/admins[/:userId]` | Platform Admin only: list / add / enable-disable platform admins |
 | GET | `/tenants/:tenantId/overview` | BUs, tech stacks, users, projects |
 | POST | `/tenants/:tenantId/business-units` \| `/tech-stacks` \| `/users` \| `/projects` | admin, transformation lead (project creation generates 5 phases, gates, milestones, starter tasks) |

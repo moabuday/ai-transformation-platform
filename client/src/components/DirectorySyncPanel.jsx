@@ -50,9 +50,9 @@ function Connection({ tenantId, dir, onChanged }) {
         ))}
       </fieldset>
       <div className="flex flex-wrap gap-2 mt-4">
-        <Button variant="secondary" icon={PlugZap} disabled={busy} onClick={() => run(async () => setResult(await api(`/tenants/${tenantId}/directory/test`, { method: 'POST', body: { config, clientSecret: form.clientSecret } })))}>Test connection</Button>
-        <Button disabled={busy} onClick={() => run(async () => { await api(`/tenants/${tenantId}/directory`, { method: 'PUT', body: { config, clientSecret: form.clientSecret, options: { details } } }); notify('Directory connection saved'); setForm({ ...form, clientSecret: '' }); onChanged(); })}>Save connection</Button>
-        {c && <Button variant="ghost" disabled={busy} onClick={() => run(async () => { if (!window.confirm('Disconnect the directory? People already synced stay in the platform.')) return; await api(`/tenants/${tenantId}/directory`, { method: 'DELETE' }); notify('Directory disconnected'); onChanged(); })}>Disconnect</Button>}
+        <Button variant="secondary" icon={PlugZap} disabled={busy} onClick={() => run(async () => setResult(await api(`/tenants/${tenantId}/directory-sync/test`, { method: 'POST', body: { config, clientSecret: form.clientSecret } })))}>Test connection</Button>
+        <Button disabled={busy} onClick={() => run(async () => { await api(`/tenants/${tenantId}/directory-sync`, { method: 'PUT', body: { config, clientSecret: form.clientSecret, options: { details } } }); notify('Directory connection saved'); setForm({ ...form, clientSecret: '' }); onChanged(); })}>Save connection</Button>
+        {c && <Button variant="ghost" disabled={busy} onClick={() => run(async () => { if (!window.confirm('Disconnect the directory? People already synced stay in the platform.')) return; await api(`/tenants/${tenantId}/directory-sync`, { method: 'DELETE' }); notify('Directory disconnected'); onChanged(); })}>Disconnect</Button>}
       </div>
       <div className="mt-3 max-w-2xl"><ErrorBox error={error} /></div>
       {result && (
@@ -83,7 +83,7 @@ const CATS = [
 
 function Sync({ tenantId, dir, onChanged }) {
   const { notify, refresh } = useApp();
-  const plan = useApi(`/tenants/${tenantId}/directory/plan`);
+  const plan = useApi(`/tenants/${tenantId}/directory-sync/plan`);
   const [picked, setPicked] = useState({ businessUnits: true, newPeople: true, updatePeople: true, reportingLines: true, leavers: false, seats: true, communities: true, waves: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -95,7 +95,7 @@ function Sync({ tenantId, dir, onChanged }) {
   return (
     <div className="space-y-4">
       <Card title="Directory sync" subtitle={`Last sync ${ago(c.lastSyncAt)}${c.lastStats ? ` · ${c.lastStats.people} people, ${c.lastStats.groups} groups` : ''}. The directory is also refreshed automatically every day; that never changes platform users.`}
-        actions={<Button icon={RefreshCw} disabled={busy} onClick={() => run(async () => { const r = await api(`/tenants/${tenantId}/directory/sync`, { method: 'POST' }); notify(`Synced ${r.people} people and ${r.groups} groups`); plan.reload(); onChanged(); })}>{busy ? 'Syncing…' : 'Sync now'}</Button>}>
+        actions={<Button icon={RefreshCw} disabled={busy} onClick={() => run(async () => { const r = await api(`/tenants/${tenantId}/directory-sync/sync`, { method: 'POST' }); notify(`Synced ${r.people} people and ${r.groups} groups`); plan.reload(); onChanged(); })}>{busy ? 'Syncing…' : 'Sync now'}</Button>}>
         {c.lastStatus === 'error' && <p className="text-sm text-red-700">Last sync failed: {c.lastError}</p>}
         {(c.lastWarnings || []).map((w) => <p key={w} className="text-xs text-amber-700">{w}</p>)}
         <ErrorBox error={error} />
@@ -120,7 +120,7 @@ function Sync({ tenantId, dir, onChanged }) {
             {p.notes.notInScope > 0 && <p className="text-xs text-slate-500">{p.notes.notInScope} people are outside the groups chosen under Rules and were not listed.</p>}
             <Button disabled={busy || !total} onClick={() => run(async () => {
               if (picked.leavers && p.counts.leavers && !window.confirm(`${p.counts.leavers} people will be disabled and can no longer sign in. Continue?`)) return;
-              const r = await api(`/tenants/${tenantId}/directory/apply`, { method: 'POST', body: { include: Object.keys(picked).filter((k) => picked[k] && p.counts[k]) } });
+              const r = await api(`/tenants/${tenantId}/directory-sync/apply`, { method: 'POST', body: { include: Object.keys(picked).filter((k) => picked[k] && p.counts[k]) } });
               notify(`Applied: ${Object.entries(r).filter(([, v]) => v).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing to change'}`); plan.reload(); refresh();
             })}>Apply {total} selected changes</Button>
           </div>
@@ -177,7 +177,7 @@ function Rules({ tenantId, dir, roleOptions, projects, onChanged }) {
           </div>
         </Field>
         <ErrorBox error={error} />
-        <Button disabled={busy} onClick={async () => { setBusy(true); setError(null); try { await api(`/tenants/${tenantId}/directory/options`, { method: 'PATCH', body: o }); notify('Rules saved'); onChanged(); } catch (e) { setError(e); } finally { setBusy(false); } }}>Save rules</Button>
+        <Button disabled={busy} onClick={async () => { setBusy(true); setError(null); try { await api(`/tenants/${tenantId}/directory-sync/options`, { method: 'PATCH', body: o }); notify('Rules saved'); onChanged(); } catch (e) { setError(e); } finally { setBusy(false); } }}>Save rules</Button>
       </div>
     </Card>
   );
@@ -204,7 +204,7 @@ function Node({ node, kids, depth, query }) {
 }
 
 function OrgChart({ tenantId }) {
-  const { data, loading, error } = useApi(`/tenants/${tenantId}/directory/org-chart`);
+  const { data, loading, error } = useApi(`/tenants/${tenantId}/directory-sync/org-chart`);
   const [q, setQ] = useState('');
   const { roots, kids } = useMemo(() => {
     const kids = new Map();
@@ -226,7 +226,7 @@ function OrgChart({ tenantId }) {
 function People({ tenantId, departments }) {
   const [q, setQ] = useState('');
   const [dept, setDept] = useState('');
-  const { data, loading, error } = useApi(`/tenants/${tenantId}/directory/people?q=${encodeURIComponent(q)}&department=${encodeURIComponent(dept)}`);
+  const { data, loading, error } = useApi(`/tenants/${tenantId}/directory-sync/people?q=${encodeURIComponent(q)}&department=${encodeURIComponent(dept)}`);
   return (
     <Card title="People in the directory" subtitle={data ? `${data.total} people${data.total > 300 ? ' (first 300 shown, search to narrow)' : ''}` : ''}
       actions={<div className="flex gap-2"><Select className="w-44" placeholder="All departments" options={departments.map((d) => ({ value: d.name, label: d.name }))} value={dept} onChange={(e) => setDept(e.target.value)} /><Input className="w-48" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} /></div>}>
@@ -251,7 +251,7 @@ const Bars = ({ rows, max = 12 }) => {
 const money = (n) => `$${Number(n || 0).toLocaleString()}`;
 
 function CostCenters({ tenantId }) {
-  const { data, error } = useApi(`/tenants/${tenantId}/directory/cost-centers`);
+  const { data, error } = useApi(`/tenants/${tenantId}/directory-sync/cost-centers`);
   if (error || !data) return null;
   return (
     <Card title="AI cost by cost center (last 30 days)" subtitle="Spend is recorded per business unit and shared between cost centers by the people in each department.">
@@ -302,8 +302,8 @@ function Insights({ s, tenantId }) {
   );
 }
 
-export default function DirectoryPanel({ tenantId, data: overview }) {
-  const dir = useApi(`/tenants/${tenantId}/directory`);
+export default function DirectorySyncPanel({ tenantId, data: overview }) {
+  const dir = useApi(`/tenants/${tenantId}/directory-sync`);
   const [tab, setTab] = useState('connection');
   if (dir.loading && !dir.data) return <Loading />;
   if (dir.error) return <ErrorBox error={dir.error} />;

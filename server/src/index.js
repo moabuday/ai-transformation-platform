@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp, ensureReady } from './app.js';
 import { db, retryStorage } from './db/store.js';
 import { startAutoSync } from './services/aiConnectors.js';
-import { startDirectoryRefresh } from './services/directory.js';
+import { startDirectoryRefresh } from './services/directorySync.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 4000;

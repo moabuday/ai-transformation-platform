@@ -34,19 +34,22 @@
 | workflowVideo | `aitp_workflowvideo` | Uploaded workflow video (upload-only) | id, tenantId, projectId, title, buId, process, frequency, baselineMinutes, occurrencesPerMonth, toolsUsed[], painPoints, analysisLink, analysisNotes, status, file{storedName, originalName, size, mimeType}, uploadedBy |
 | webhookSubscription | `aitp_webhooksubscription` | Outbound webhook | id, tenantId, name, url, events[], secret, active |
 | outbox | `aitp_outbox` | Event outbox | id, eventType, schemaVersion, occurredAt, tenantId, projectId, entity, entityLogicalName, recordId, actor, data, deliveries[] |
+| notificationSender | `aitp_notificationsender` | Mailbox an enterprise sends notification emails from (secret encrypted) | id, tenantId, type (microsoft365/smtp), config{fromAddress, fromName, replyTo, tenantId, clientId, host, port, secure, username}, secret (encrypted), enabled, verifiedAt, lastError |
+| notificationRule | `aitp_notificationrule` | Email notification set up by an enterprise | id, tenantId, name, trigger, enabled, recipients{primary, roles[], emails[]}, subject, body |
+| notificationLog | `aitp_notificationlog` | Notification emails sent (most recent 2000) | id, tenantId, ruleId, ruleName, trigger, eventId, projectId, to[], subject, status (sent/failed/skipped), error, sentAt |
 
 ## Log / tracking tables (metadata-driven)
 
 ### Task - `aitp_task`
 
-Module: **timeline** · Relevant phases: 1, 2, 3, 4, 5 · Create: Platform Admin, AI Transformation Lead, Change Manager
+Module: **timeline** · Relevant phases: 1, 2, 3, 4, 5 · Create: Platform Admin, AI Transformation Lead, Change Manager, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
 | Title | `aitp_title` | Single line of text | Yes |  |
 | Phase | `aitp_phaseid` | Lookup | Yes | → aitp_phase |
 | Milestone | `aitp_milestoneid` | Lookup |  | → aitp_milestone |
-| Owner role | `aitp_ownerrole` | Choice | Yes | platform_admin / steering / transformation_lead / change_manager / champion / architect / end_user |
+| Owner role | `aitp_ownerrole` | Choice | Yes | platform_admin / enterprise_admin / steering / transformation_lead / change_manager / champion / architect / end_user |
 | Assignee | `aitp_assigneeid` | Lookup |  | → aitp_user |
 | Start date | `aitp_startdate` | Date only | Yes |  |
 | Due date | `aitp_duedate` | Date only | Yes |  |
@@ -55,7 +58,7 @@ Module: **timeline** · Relevant phases: 1, 2, 3, 4, 5 · Create: Platform Admin
 
 ### Quick Win - `aitp_quickwin`
 
-Module: **pipeline** · Relevant phases: 2, 3 · Create: Platform Admin, AI Transformation Lead, Change Manager, AI Champion, AI Solutions Architect
+Module: **pipeline** · Relevant phases: 2, 3 · Create: Platform Admin, AI Transformation Lead, Change Manager, AI Champion, AI Solutions Architect, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
@@ -72,7 +75,7 @@ Module: **pipeline** · Relevant phases: 2, 3 · Create: Platform Admin, AI Tran
 
 ### Agent Requirement - `aitp_agentrequirement`
 
-Module: **pipeline** · Relevant phases: 2, 3 · Create: Platform Admin, AI Transformation Lead, AI Solutions Architect
+Module: **pipeline** · Relevant phases: 2, 3 · Create: Platform Admin, AI Transformation Lead, AI Solutions Architect, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
@@ -93,7 +96,7 @@ Module: **pipeline** · Relevant phases: 2, 3 · Create: Platform Admin, AI Tran
 
 ### Design Spec - `aitp_designspec`
 
-Module: **design** · Relevant phases: 3, 4 · Create: Platform Admin, AI Transformation Lead, AI Solutions Architect
+Module: **design** · Relevant phases: 3, 4 · Create: Platform Admin, AI Transformation Lead, AI Solutions Architect, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
@@ -109,20 +112,20 @@ Module: **design** · Relevant phases: 3, 4 · Create: Platform Admin, AI Transf
 
 ### Sign-off - `aitp_signoff`
 
-Module: **design** · Relevant phases: 3, 4 · Create: Platform Admin, AI Transformation Lead, AI Solutions Architect
+Module: **design** · Relevant phases: 3, 4 · Create: Platform Admin, AI Transformation Lead, AI Solutions Architect, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
 | Design spec | `aitp_designspecid` | Lookup | Yes | → aitp_designspec |
 | Sign-off type | `aitp_type` | Choice | Yes | GRC / Security / Privacy / Legal / Responsible AI / Data Protection |
-| Approver role | `aitp_approverrole` | Choice |  | platform_admin / steering / transformation_lead / change_manager / champion / architect / end_user |
+| Approver role | `aitp_approverrole` | Choice |  | platform_admin / enterprise_admin / steering / transformation_lead / change_manager / champion / architect / end_user |
 | Due date | `aitp_duedate` | Date only |  |  |
 | Status | `aitp_status` | Choice |  | Pending / Approved / Conditional / Rejected |
 | Comments | `aitp_comments` | Multiple lines of text |  |  |
 
 ### Enablement Plan - `aitp_enablementplan`
 
-Module: **design** · Relevant phases: 3, 4 · Create: Platform Admin, AI Transformation Lead, Change Manager
+Module: **design** · Relevant phases: 3, 4 · Create: Platform Admin, AI Transformation Lead, Change Manager, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
@@ -139,7 +142,7 @@ Module: **design** · Relevant phases: 3, 4 · Create: Platform Admin, AI Transf
 
 ### KPI - `aitp_kpi`
 
-Module: **kpis** · Relevant phases: 3, 4, 5 · Create: Platform Admin, AI Transformation Lead, Change Manager
+Module: **kpis** · Relevant phases: 3, 4, 5 · Create: Platform Admin, AI Transformation Lead, Change Manager, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
@@ -157,7 +160,7 @@ Module: **kpis** · Relevant phases: 3, 4, 5 · Create: Platform Admin, AI Trans
 
 ### KPI Reading - `aitp_kpireading`
 
-Module: **kpis** · Relevant phases: 3, 4, 5 · Create: Platform Admin, AI Transformation Lead, Change Manager, AI Champion
+Module: **kpis** · Relevant phases: 3, 4, 5 · Create: Platform Admin, AI Transformation Lead, Change Manager, AI Champion, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
@@ -168,7 +171,7 @@ Module: **kpis** · Relevant phases: 3, 4, 5 · Create: Platform Admin, AI Trans
 
 ### Usage Record - `aitp_usagerecord`
 
-Module: **usage** · Relevant phases: 3, 4, 5 · Create: Platform Admin, AI Transformation Lead, AI Solutions Architect
+Module: **usage** · Relevant phases: 3, 4, 5 · Create: Platform Admin, AI Transformation Lead, AI Solutions Architect, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
@@ -186,7 +189,7 @@ Module: **usage** · Relevant phases: 3, 4, 5 · Create: Platform Admin, AI Tran
 
 ### License Allocation - `aitp_licenseallocation`
 
-Module: **usage** · Relevant phases: 3, 4, 5 · Create: Platform Admin, AI Transformation Lead
+Module: **usage** · Relevant phases: 3, 4, 5 · Create: Platform Admin, AI Transformation Lead, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
@@ -197,7 +200,7 @@ Module: **usage** · Relevant phases: 3, 4, 5 · Create: Platform Admin, AI Tran
 
 ### Pilot Cohort - `aitp_pilotcohort`
 
-Module: **adoption** · Relevant phases: 4 · Create: Platform Admin, AI Transformation Lead, Change Manager
+Module: **adoption** · Relevant phases: 4 · Create: Platform Admin, AI Transformation Lead, Change Manager, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
@@ -213,7 +216,7 @@ Module: **adoption** · Relevant phases: 4 · Create: Platform Admin, AI Transfo
 
 ### Champion Activity - `aitp_championlog`
 
-Module: **adoption** · Relevant phases: 4, 5 · Create: Platform Admin, AI Transformation Lead, Change Manager, AI Champion
+Module: **adoption** · Relevant phases: 4, 5 · Create: Platform Admin, AI Transformation Lead, Change Manager, AI Champion, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
@@ -228,7 +231,7 @@ Module: **adoption** · Relevant phases: 4, 5 · Create: Platform Admin, AI Tran
 
 ### Issue - `aitp_issue`
 
-Module: **adoption** · Relevant phases: 4, 5 · Create: Platform Admin, AI Transformation Lead, Change Manager, AI Champion, AI Solutions Architect, End User
+Module: **adoption** · Relevant phases: 4, 5 · Create: Platform Admin, AI Transformation Lead, Change Manager, AI Champion, AI Solutions Architect, End User, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
@@ -243,7 +246,7 @@ Module: **adoption** · Relevant phases: 4, 5 · Create: Platform Admin, AI Tran
 
 ### Scaling Wave - `aitp_scalingwave`
 
-Module: **adoption** · Relevant phases: 4 · Create: Platform Admin, AI Transformation Lead, Change Manager
+Module: **adoption** · Relevant phases: 4 · Create: Platform Admin, AI Transformation Lead, Change Manager, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
@@ -257,21 +260,21 @@ Module: **adoption** · Relevant phases: 4 · Create: Platform Admin, AI Transfo
 
 ### BAU Handover Item - `aitp_handoveritem`
 
-Module: **sustain** · Relevant phases: 5 · Create: Platform Admin, AI Transformation Lead, Change Manager
+Module: **sustain** · Relevant phases: 5 · Create: Platform Admin, AI Transformation Lead, Change Manager, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
 | Area | `aitp_area` | Single line of text | Yes |  |
 | Description | `aitp_description` | Multiple lines of text |  |  |
 | BAU owner | `aitp_bauownerid` | Lookup |  | → aitp_user |
-| Owner role | `aitp_ownerrole` | Choice |  | platform_admin / steering / transformation_lead / change_manager / champion / architect / end_user |
+| Owner role | `aitp_ownerrole` | Choice |  | platform_admin / enterprise_admin / steering / transformation_lead / change_manager / champion / architect / end_user |
 | Runbook URL | `aitp_runbookurl` | Single line of text (URL) |  |  |
 | Due date | `aitp_duedate` | Date only |  |  |
 | Status | `aitp_status` | Choice |  | Not Started / In Progress / Handed Over / Accepted |
 
 ### Optimization - `aitp_optimizationitem`
 
-Module: **sustain** · Relevant phases: 4, 5 · Create: Platform Admin, AI Transformation Lead, AI Solutions Architect
+Module: **sustain** · Relevant phases: 4, 5 · Create: Platform Admin, AI Transformation Lead, AI Solutions Architect, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|
@@ -287,7 +290,7 @@ Module: **sustain** · Relevant phases: 4, 5 · Create: Platform Admin, AI Trans
 
 ### Pulse Check - `aitp_pulsecheck`
 
-Module: **sustain** · Relevant phases: 4, 5 · Create: Platform Admin, AI Transformation Lead, Change Manager
+Module: **sustain** · Relevant phases: 4, 5 · Create: Platform Admin, AI Transformation Lead, Change Manager, Enterprise Admin
 
 | Field | Logical name | Type | Required | Options / Lookup |
 |---|---|---|---|---|

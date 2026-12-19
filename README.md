@@ -24,6 +24,7 @@ All free tiers, no credit card:
 2. Onboard an enterprise (optionally inviting its AI Transformation Lead by email) and create the first project.
 3. In **Enterprise Setup**, add business units, the AI tech stack, users (invited by email, each with a role) and communities.
 4. Invited users sign in with the same email. Their role and the project phase decide what they see.
+5. Optional: in **Email Notifications**, connect the enterprise's mailbox and choose which emails go out (see `docs/NOTIFICATIONS.md`).
 
 There is no demo data: everything is created by your users. The built-in 7-dimension readiness framework and
 stakeholder assessment templates are installed automatically.
@@ -35,7 +36,7 @@ git push                                   # web app (GitHub Actions → Pages) 
 firebase deploy --only firestore:rules     # only when firestore.rules changes
 ```
 Config: `client/.env.production` (public Firebase web config + API URL). API env vars are set on Render
-(`USE_FIRESTORE=1`, `CORS_ORIGINS`, `FIREBASE_PROJECT_ID`, secret `FIREBASE_SERVICE_ACCOUNT_B64`).
+(`USE_FIRESTORE=1`, `CORS_ORIGINS`, `FIREBASE_PROJECT_ID`, `APP_URL` for links in emails, secret `FIREBASE_SERVICE_ACCOUNT_B64`).
 
 ## Local development
 
@@ -53,10 +54,10 @@ server/src
   config/      roles × modules × phases matrix, entity metadata (forms + Dataverse schema), assessment framework
   db/          store.js (Firestore write-through cache / JSON file, scoped tenant+project repository), bootstrap.js
   middleware/  Firebase ID-token auth → invited user, project scoping, role/phase permissions
-  services/    auth, events (outbox + signed webhooks), timeline (validation + task sync), metrics (readiness, KPIs, ROI, usage)
+  services/    auth, events (outbox + signed webhooks), notifications + mail (emails from the enterprise's own mailbox), timeline (validation + task sync), metrics (readiness, KPIs, ROI, usage)
   routes/      meta · org · entities · timeline · assessments · videos · analytics · integrations
 client/src     pages (Login, Onboarding, Dashboard, Setup, Timeline, Assessments, Videos, …), components, context
-docs/          API.md · POWER_AUTOMATE.md · SCHEMA.md · SIGN_IN.md · DATA_STORAGE.md · DIRECTORY.md
+docs/          API.md · POWER_AUTOMATE.md · SCHEMA.md · SIGN_IN.md · DATA_STORAGE.md · DIRECTORY.md · DIRECTORY-SYNC.md · NOTIFICATIONS.md
 ```
 
 ### Notes
