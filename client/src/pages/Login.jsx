@@ -19,7 +19,7 @@ const friendly = (e) => ({
   'auth/email-already-in-use': 'An account already exists for this email - sign in instead.',
   'auth/weak-password': 'Password must be at least 6 characters.',
   'auth/popup-closed-by-user': 'Sign-in window was closed.',
-  'auth/operation-not-allowed': 'This sign-in method is not enabled for the platform yet.',
+  'auth/operation-not-allowed': 'This sign-in method is not enabled for the platform yet. A Platform Admin needs to turn it on in Firebase Authentication (see docs/SIGN_IN.md).',
   'auth/unauthorized-domain': 'This site is not yet authorized for this sign-in method - use email & password.',
   'auth/account-exists-with-different-credential': 'This email already has a password account here. Sign in with email & password, or ask your admin to remove the old account so you can use company sign-in.',
   'auth/popup-blocked': 'Your browser blocked the sign-in window - allow pop-ups for this site and try again.',
